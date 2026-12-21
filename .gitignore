@@ -1,3 +1,5 @@
 node_modules/
 .factory.lock
 *.log
+.spannercg/
+spannercg.json
