@@ -4,12 +4,12 @@
     "tokenEnv": "FORGEJO_TOKEN",
     "owner": "nyx"
   },
-  "repos": ["sdui"],
+  "repos": ["example-app", "another-app"],
   "github": {
     "owner": "PXNX",
     "tokenEnv": "GITHUB_TOKEN",
     "repos": {
-      "sdui": "Equinox-Software/sdui"
+      "example-app": "my-org/example-app"
     }
   },
   "labels": {
@@ -29,7 +29,7 @@
     "maxIterations": 3,
     "timeoutMinutes": 45,
     "testCommands": {
-      "sdui": "cd client && ANDROID_HOME=$HOME/.local/android-sdk ./gradlew :shared:desktopTest :app:testDebugUnitTest --no-daemon"
+      "example-app": "bun test"
     }
   },
   "council": {

@@ -4,6 +4,10 @@ An AI factory for my Forgejo: it opens issues for the projects, lets an agent
 implement one on a branch, has a council of three LLMs review the pull
 request, and merges only once the council scores it 9/10 or better.
 
+It is project-agnostic: every project is just an entry in the config. (sdui
+was only the example project it was first applied to, the factory itself does
+not live there.)
+
 ```
 seed issues ──► pick a random ready issue ──► branch from main ──► agent implements
                                                                        │
@@ -66,7 +70,7 @@ needs the token.
 ```sh
 # put issues into the queue (they get the "ai-factory" label)
 cat > issues.json <<'JSON'
-[{"repo": "sdui", "title": "Add a warehouse filter", "body": "..."}]
+[{"repo": "example-app", "title": "Add a search filter", "body": "..."}]
 JSON
 bun run factory seed --config factory.config.json --file issues.json
 
@@ -75,7 +79,7 @@ bun run factory run --config factory.config.json
 
 # look before acting
 bun run factory run --config factory.config.json --dry-run
-bun run factory run --config factory.config.json --repo sdui --issue 42
+bun run factory run --config factory.config.json --repo example-app --issue 42
 
 # repeat forever with one run at a time
 while bun run factory run --config factory.config.json; do sleep 60; done

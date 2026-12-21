@@ -2,7 +2,7 @@
 /**
  * Software factory CLI.
  *
- *   bun run bin/factory.ts run    --config factory.config.json [--repo sdui] [--issue 12] [--dry-run]
+ *   bun run bin/factory.ts run    --config factory.config.json [--repo my-app] [--issue 12] [--dry-run]
  *   bun run bin/factory.ts seed   --config factory.config.json --file issues.json
  *   bun run bin/factory.ts doctor --config factory.config.json
  */
