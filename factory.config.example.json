@@ -1,0 +1,41 @@
+{
+  "forgejo": {
+    "url": "https://git.tail865185.ts.net",
+    "tokenEnv": "FORGEJO_TOKEN",
+    "owner": "nyx"
+  },
+  "repos": ["sdui"],
+  "labels": {
+    "ready": "ai-factory",
+    "working": "ai-factory/working",
+    "needsHuman": "ai-factory/needs-human",
+    "done": "ai-factory/done"
+  },
+  "workdir": "~/factory-work",
+  "skillsDir": "~/.config/opencode/skills",
+  "homelab": {
+    "dir": "~/homelab-quadlets",
+    "portsFile": "scripts/dev-ports.tsv"
+  },
+  "agent": {
+    "model": "opencode/subq-savant-1.4-free",
+    "maxIterations": 3,
+    "timeoutMinutes": 45,
+    "testCommands": {
+      "sdui": "cd client && ANDROID_HOME=$HOME/.local/android-sdk ./gradlew :shared:desktopTest :app:testDebugUnitTest --no-daemon"
+    }
+  },
+  "council": {
+    "models": [
+      "console-openrouter/anthropic/claude-sonnet-latest",
+      "console-openrouter/openai/gpt-latest",
+      "console-openrouter/google/gemini-pro-latest"
+    ],
+    "threshold": 9,
+    "aggregate": "average"
+  },
+  "resources": {
+    "minAvailableMb": 1536,
+    "minDiskFreeMb": 2048
+  }
+}

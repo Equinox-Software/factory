@@ -1,0 +1,153 @@
+import { homedir } from "node:os";
+import { expandHome } from "./util.ts";
+
+/** Everything the factory needs to know, loaded from one JSON file. */
+export interface FactoryConfig {
+  forgejo: {
+    url: string;
+    /** Name of the env var holding the API token (never the token itself). */
+    tokenEnv: string;
+    owner: string;
+  };
+  /** Repos (under forgejo.owner) the factory works on. */
+  repos: string[];
+  labels: {
+    ready: string;
+    working: string;
+    needsHuman: string;
+    done: string;
+  };
+  /** Where checkouts live. */
+  workdir: string;
+  skillsDir: string;
+  homelab: {
+    dir: string;
+    portsFile: string;
+  } | null;
+  agent: {
+    /** opencode model reference, e.g. "opencode/subq-savant-1.4-free". */
+    model: string;
+    /** How many implement -> review rounds a PR gets. */
+    maxIterations: number;
+    /** Hard cap per agent run. */
+    timeoutMinutes: number;
+    /** Per-repo command that must pass before the council sees a PR. */
+    testCommands: Record<string, string>;
+  };
+  council: {
+    /** Three different models by default; any number >= 1 works. */
+    models: string[];
+    /** A PR merges only at or above this aggregate score (1-10). */
+    threshold: number;
+    aggregate: "average" | "min";
+  };
+  resources: {
+    /** Refuse to start heavy work below this much free memory. */
+    minAvailableMb: number;
+    minDiskFreeMb: number;
+  };
+}
+
+export function defaultConfig(): FactoryConfig {
+  return {
+    forgejo: {
+      url: "https://git.tail865185.ts.net",
+      tokenEnv: "FORGEJO_TOKEN",
+      owner: "nyx",
+    },
+    repos: [],
+    labels: {
+      ready: "ai-factory",
+      working: "ai-factory/working",
+      needsHuman: "ai-factory/needs-human",
+      done: "ai-factory/done",
+    },
+    workdir: "~/factory-work",
+    skillsDir: "~/.config/opencode/skills",
+    homelab: {
+      dir: "~/homelab-quadlets",
+      portsFile: "scripts/dev-ports.tsv",
+    },
+    agent: {
+      model: "opencode/subq-savant-1.4-free",
+      maxIterations: 3,
+      timeoutMinutes: 45,
+      testCommands: {},
+    },
+    council: {
+      models: [
+        "console-openrouter/anthropic/claude-sonnet-latest",
+        "console-openrouter/openai/gpt-latest",
+        "console-openrouter/google/gemini-pro-latest",
+      ],
+      threshold: 9,
+      aggregate: "average",
+    },
+    resources: {
+      minAvailableMb: 1536,
+      minDiskFreeMb: 2048,
+    },
+  };
+}
+
+function merge<T>(base: T, override: unknown): T {
+  if (override === null || override === undefined) return base;
+  if (Array.isArray(base) || typeof base !== "object" || Array.isArray(override) || typeof override !== "object") {
+    return override as T;
+  }
+  const result: Record<string, unknown> = { ...(base as Record<string, unknown>) };
+  for (const [key, value] of Object.entries(override as Record<string, unknown>)) {
+    result[key] = merge((base as Record<string, unknown>)[key], value);
+  }
+  return result as T;
+}
+
+/** Parses and validates a config document; throws with every problem listed. */
+export function parseConfig(text: string): FactoryConfig {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`config is not valid JSON: ${(error as Error).message}`);
+  }
+  const config = merge(defaultConfig(), raw);
+  const errors = validateConfig(config);
+  if (errors.length > 0) {
+    throw new Error(`invalid config:\n  - ${errors.join("\n  - ")}`);
+  }
+  return config;
+}
+
+export function validateConfig(config: FactoryConfig): string[] {
+  const errors: string[] = [];
+  if (!config.forgejo.url.startsWith("http")) errors.push("forgejo.url must be an http(s) URL");
+  if (!config.forgejo.owner) errors.push("forgejo.owner is required");
+  if (config.repos.length === 0) errors.push("repos must name at least one repository");
+  if (config.council.models.length === 0) errors.push("council.models must name at least one model");
+  if (config.council.threshold < 1 || config.council.threshold > 10) {
+    errors.push("council.threshold must be between 1 and 10");
+  }
+  if (!["average", "min"].includes(config.council.aggregate)) {
+    errors.push('council.aggregate must be "average" or "min"');
+  }
+  if (config.agent.maxIterations < 1) errors.push("agent.maxIterations must be at least 1");
+  if (config.agent.timeoutMinutes < 1) errors.push("agent.timeoutMinutes must be at least 1");
+  if (config.resources.minAvailableMb < 0) errors.push("resources.minAvailableMb must not be negative");
+  return errors;
+}
+
+/** Reads the token from the environment; the config never stores it. */
+export function forgejoToken(config: FactoryConfig, env: Record<string, string | undefined> = process.env): string {
+  const token = env[config.forgejo.tokenEnv];
+  if (!token) {
+    throw new Error(`${config.forgejo.tokenEnv} is not set - put a Forgejo API token there (it is never stored in the config)`);
+  }
+  return token;
+}
+
+export async function loadConfigFile(path: string): Promise<FactoryConfig> {
+  const text = await Bun.file(expandHome(path)).text();
+  return parseConfig(text);
+}
+
+export const home = homedir;
