@@ -15,6 +15,9 @@ import { implementerPrompt, type SeedDraft } from "./prompts.ts";
 import { assessCapacity } from "./resources.ts";
 import type { Skill } from "./skills.ts";
 import type { HomelabContext } from "./homelab.ts";
+import type { GateResult } from "./changelog.ts";
+import { isMilestoneComplete } from "./milestones.ts";
+import type { SyncResult } from "./checkout.ts";
 import { clip, slugify } from "./util.ts";
 
 /** Everything the loop touches, injectable so tests run without network or LLMs. */
@@ -26,6 +29,13 @@ export interface FactoryRuntime {
   resources: () => Promise<ResourceSnapshot>;
   runTests: (repoName: string, cwd: string) => Promise<CommandResult>;
   prepareCheckout: (repo: RepoRef, branch: string, base: string) => Promise<string>;
+  /** Changelog policy of the checkout (absent: no changelog handling). */
+  changelog?: {
+    exists: (cwd: string) => Promise<boolean>;
+    check: (cwd: string, baseRef: string) => Promise<GateResult>;
+  };
+  /** Merges Forgejo's commits into GitHub once a milestone is done (absent: never). */
+  syncUpstream?: (repo: RepoRef, cwd: string, baseBranch: string) => Promise<SyncResult>;
   skills: Skill[];
   homelab: HomelabContext | null;
   log: (line: string) => void;
@@ -71,6 +81,7 @@ export async function runOnce(runtime: FactoryRuntime, options: RunOptions = {})
   const checkoutDir = await runtime.prepareCheckout(issue.repo, branch, repoInfo.defaultBranch);
 
   const testCommand = config.agent.testCommands[issue.repo.name] ?? null;
+  const hasChangelog = runtime.changelog ? await runtime.changelog.exists(checkoutDir) : false;
   let pull: PullRequest | null = null;
   let feedback = "";
   let lastScore: number | undefined;
@@ -93,6 +104,7 @@ export async function runOnce(runtime: FactoryRuntime, options: RunOptions = {})
         skills: runtime.skills,
         homelab: runtime.homelab,
         testCommand,
+        hasChangelog,
         iteration,
         maxIterations: config.agent.maxIterations,
         previousFeedback: feedback,
@@ -104,6 +116,15 @@ export async function runOnce(runtime: FactoryRuntime, options: RunOptions = {})
       feedback = `The previous run failed (exit ${agentResult.exitCode}). Fix whatever broke:\n${clip(agentResult.stderr || agentResult.stdout, 3000)}`;
       log(`implementer exited ${agentResult.exitCode}, feeding it back`);
       continue;
+    }
+
+    if (runtime.changelog) {
+      const gate = await runtime.changelog.check(checkoutDir, `origin/${repoInfo.defaultBranch}`);
+      if (!gate.ok) {
+        feedback = `The changelog check failed:\n${gate.reason}\nUpdate changelog.md, commit and push.`;
+        log("changelog missing in a feat/fix commit, feeding it back");
+        continue;
+      }
     }
 
     if (testCommand) {
@@ -145,6 +166,7 @@ export async function runOnce(runtime: FactoryRuntime, options: RunOptions = {})
       await forgejo.addLabels(issue.repo, issue.number, [labels.done]);
       await forgejo.closeIssue(issue.repo, issue.number);
       log(`merged pull request #${pull.number}`);
+      await syncMilestone(runtime, issue, checkoutDir, repoInfo.defaultBranch);
       return { status: "merged", issue, pull, score: outcome.score, iterations: iteration };
     }
     feedback = outcome.feedback;
@@ -159,6 +181,41 @@ export async function runOnce(runtime: FactoryRuntime, options: RunOptions = {})
       `.\n\n${feedback}`.trim(),
   );
   return { status: "escalated", issue, pull: pull ?? undefined, score: lastScore, iterations: config.agent.maxIterations };
+}
+
+/**
+ * After a merge: when that closed the last open issue of its milestone,
+ * Forgejo's new commits are merged into GitHub (upstream).
+ */
+async function syncMilestone(
+  runtime: FactoryRuntime,
+  issue: Issue,
+  checkoutDir: string,
+  baseBranch: string,
+): Promise<void> {
+  if (!issue.milestone || !runtime.syncUpstream) return;
+  const { forgejo, log } = runtime;
+  try {
+    const issues = await forgejo.listMilestoneIssues(issue.repo, issue.milestone.id);
+    if (!isMilestoneComplete(issues)) return;
+
+    log(`milestone "${issue.milestone.title}" is complete - syncing Forgejo commits to GitHub`);
+    const sync = await runtime.syncUpstream(issue.repo, checkoutDir, baseBranch);
+    if (sync.pushed) {
+      log(`pushed ${sync.commits} commit(s) to upstream/${baseBranch}`);
+      await forgejo.comment(
+        issue.repo,
+        issue.number,
+        `Milestone "${issue.milestone.title}" is complete - ${sync.commits} commit(s) synced from Forgejo to GitHub.`,
+      );
+    }
+  } catch (error) {
+    const message = (error as Error).message;
+    log(`milestone sync failed: ${message}`);
+    await forgejo
+      .comment(issue.repo, issue.number, `The milestone sync to GitHub failed: ${message}`)
+      .catch(() => {});
+  }
 }
 
 async function collectIssues(runtime: FactoryRuntime, options: RunOptions): Promise<Issue[]> {

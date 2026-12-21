@@ -11,6 +11,14 @@ export interface FactoryConfig {
   };
   /** Repos (under forgejo.owner) the factory works on. */
   repos: string[];
+  /** Where the upstream (GitHub) side lives; origin is always Forgejo. */
+  github: {
+    owner: string;
+    /** Env var with a GitHub token for the milestone sync pushes. */
+    tokenEnv: string;
+    /** Per-repo override ("owner/name") when the GitHub repo is not <owner>/<repo>. */
+    repos: Record<string, string>;
+  };
   labels: {
     ready: string;
     working: string;
@@ -56,6 +64,11 @@ export function defaultConfig(): FactoryConfig {
       owner: "nyx",
     },
     repos: [],
+    github: {
+      owner: "PXNX",
+      tokenEnv: "GITHUB_TOKEN",
+      repos: {},
+    },
     labels: {
       ready: "ai-factory",
       working: "ai-factory/working",
@@ -122,6 +135,7 @@ export function validateConfig(config: FactoryConfig): string[] {
   const errors: string[] = [];
   if (!config.forgejo.url.startsWith("http")) errors.push("forgejo.url must be an http(s) URL");
   if (!config.forgejo.owner) errors.push("forgejo.owner is required");
+  if (!config.github.owner) errors.push("github.owner is required");
   if (config.repos.length === 0) errors.push("repos must name at least one repository");
   if (config.council.models.length === 0) errors.push("council.models must name at least one model");
   if (config.council.threshold < 1 || config.council.threshold > 10) {
@@ -143,6 +157,20 @@ export function forgejoToken(config: FactoryConfig, env: Record<string, string |
     throw new Error(`${config.forgejo.tokenEnv} is not set - put a Forgejo API token there (it is never stored in the config)`);
   }
   return token;
+}
+
+/**
+ * The GitHub URL of a repo: origin is always Forgejo, upstream always GitHub.
+ * A per-repo override wins over the default owner.
+ */
+export function upstreamUrl(config: FactoryConfig, repoName: string): string {
+  const path = config.github.repos[repoName] ?? `${config.github.owner}/${repoName}`;
+  return `https://github.com/${path}.git`;
+}
+
+/** The Forgejo clone URL of a repo (the origin remote). */
+export function originUrl(config: FactoryConfig, repo: { owner: string; name: string }): string {
+  return `${config.forgejo.url.replace(/\/+$/, "")}/${repo.owner}/${repo.name}.git`;
 }
 
 export async function loadConfigFile(path: string): Promise<FactoryConfig> {

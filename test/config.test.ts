@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { defaultConfig, forgejoToken, parseConfig, validateConfig } from "../src/config.ts";
+import { defaultConfig, forgejoToken, originUrl, parseConfig, upstreamUrl, validateConfig } from "../src/config.ts";
 
 describe("config", () => {
   test("defaults fill everything a minimal config leaves out", () => {
@@ -64,5 +64,23 @@ describe("config", () => {
   test("a custom token env var is honoured", () => {
     const config = parseConfig(JSON.stringify({ repos: ["a"], forgejo: { tokenEnv: "OTHER_TOKEN" } }));
     expect(forgejoToken(config, { OTHER_TOKEN: "t" })).toBe("t");
+  });
+
+  test("origin is Forgejo and upstream is GitHub", () => {
+    const config = parseConfig(JSON.stringify({ repos: ["sdui"] }));
+    expect(originUrl(config, { owner: "nyx", name: "sdui" })).toBe("https://git.tail865185.ts.net/nyx/sdui.git");
+    expect(upstreamUrl(config, "sdui")).toBe("https://github.com/PXNX/sdui.git");
+  });
+
+  test("a per-repo override wins for the upstream URL", () => {
+    const config = parseConfig(
+      JSON.stringify({ repos: ["sdui"], github: { repos: { sdui: "Equinox-Software/sdui" } } }),
+    );
+    expect(upstreamUrl(config, "sdui")).toBe("https://github.com/Equinox-Software/sdui.git");
+  });
+
+  test("trailing slashes in the Forgejo URL do not double up", () => {
+    const config = parseConfig(JSON.stringify({ repos: ["a"], forgejo: { url: "https://forge.test/" } }));
+    expect(originUrl(config, { owner: "o", name: "r" })).toBe("https://forge.test/o/r.git");
   });
 });

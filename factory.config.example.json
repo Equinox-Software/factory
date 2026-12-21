@@ -5,6 +5,13 @@
     "owner": "nyx"
   },
   "repos": ["sdui"],
+  "github": {
+    "owner": "PXNX",
+    "tokenEnv": "GITHUB_TOKEN",
+    "repos": {
+      "sdui": "Equinox-Software/sdui"
+    }
+  },
   "labels": {
     "ready": "ai-factory",
     "working": "ai-factory/working",

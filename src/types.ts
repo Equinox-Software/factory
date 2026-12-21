@@ -12,6 +12,8 @@ export interface Issue {
   body: string;
   labels: string[];
   url: string;
+  /** Milestone the issue belongs to, when any. */
+  milestone?: { id: number; title: string } | null;
 }
 
 export interface RepoInfo {

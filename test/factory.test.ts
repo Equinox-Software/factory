@@ -34,6 +34,10 @@ function harness(configure: (config: FactoryConfig) => void = () => {}) {
   const logs: string[] = [];
   const testRuns: string[] = [];
   const checkouts: Array<{ branch: string; base: string }> = [];
+  const gateResults: Array<{ ok: boolean; reason?: string }> = [];
+  const syncCalls: Array<{ repo: string; base: string }> = [];
+  let hasChangelog = false;
+  let syncError: Error | null = null;
   let resources: ResourceSnapshot = {
     availableMb: 4096,
     totalMb: 13000,
@@ -61,6 +65,15 @@ function harness(configure: (config: FactoryConfig) => void = () => {}) {
       checkouts.push({ branch, base });
       return "/work/demo";
     },
+    changelog: {
+      exists: async () => hasChangelog,
+      check: async () => gateResults.shift() ?? { ok: true },
+    },
+    syncUpstream: async (repo, _cwd, base) => {
+      syncCalls.push({ repo: repo.name, base });
+      if (syncError) throw syncError;
+      return { commits: 2, pushed: true };
+    },
     skills: [{ id: "add-feature", name: "add-feature", description: "plan and implement a feature", path: "/skills/add-feature/SKILL.md" }],
     homelab: { ports: [{ project: "demo", port: 3010 }], services: ["forgejo"] },
     log: (line) => logs.push(line),
@@ -77,6 +90,14 @@ function harness(configure: (config: FactoryConfig) => void = () => {}) {
     checkouts,
     agentResults,
     testResults,
+    gateResults,
+    syncCalls,
+    setHasChangelog(value: boolean) {
+      hasChangelog = value;
+    },
+    setSyncError(error: Error) {
+      syncError = error;
+    },
     setCouncil(models: Llm[]) {
       runtime.council = models;
     },
@@ -274,6 +295,87 @@ describe("runOnce", () => {
     expect(h.prompts[0]).toContain("add-feature");
     expect(h.prompts[0]).toContain("ONE heavy job");
     expect(h.prompts[0]).toContain("demo=3010");
+  });
+
+  test("a changelog violation is fed back before the council", async () => {
+    const h = harness();
+    h.setHasChangelog(true);
+    h.forgejo.addIssue("demo", "Feature", "", ["ai-factory"]);
+    h.gateResults.push({
+      ok: false,
+      reason: "changelog.md exists but was not updated, and these commits are features or fixes:\n  abc1234 feat: Add x",
+    });
+    h.setCouncil([fakeLlm("a", reviewJson(9))]);
+
+    const result = await runOnce(h.runtime);
+
+    expect(result.status).toBe("merged");
+    expect(h.prompts).toHaveLength(2);
+    expect(h.prompts[1]).toContain("changelog check failed");
+    expect(h.prompts[1]).toContain("abc1234 feat: Add x");
+  });
+
+  test("the prompt asks for the changelog only when the repo has one", async () => {
+    const withChangelog = harness();
+    withChangelog.setHasChangelog(true);
+    withChangelog.forgejo.addIssue("demo", "Feature", "", ["ai-factory"]);
+    withChangelog.setCouncil([fakeLlm("a", reviewJson(9))]);
+    await runOnce(withChangelog.runtime);
+    expect(withChangelog.prompts[0]).toContain("changelog.md");
+
+    const without = harness();
+    without.forgejo.addIssue("demo", "Feature", "", ["ai-factory"]);
+    without.setCouncil([fakeLlm("a", reviewJson(9))]);
+    await runOnce(without.runtime);
+    expect(without.prompts[0]).not.toContain("has a changelog.md");
+  });
+
+  test("a completed milestone syncs the Forgejo commits to GitHub", async () => {
+    const h = harness();
+    h.forgejo.addIssue("demo", "Last one", "", ["ai-factory"], { id: 1, title: "M1" });
+    h.setCouncil([fakeLlm("a", reviewJson(9))]);
+
+    const result = await runOnce(h.runtime);
+
+    expect(result.status).toBe("merged");
+    expect(h.syncCalls).toEqual([{ repo: "demo", base: "main" }]);
+    expect(h.logs.join("\n")).toContain('milestone "M1" is complete');
+    const comments = [...h.forgejo.comments.values()].flat().join("\n");
+    expect(comments).toContain("2 commit(s) synced");
+  });
+
+  test("an open issue keeps the milestone from syncing", async () => {
+    const h = harness();
+    h.forgejo.addIssue("demo", "One", "", [], { id: 2, title: "M2" });
+    h.forgejo.addIssue("demo", "Two", "", ["ai-factory"], { id: 2, title: "M2" });
+    h.setCouncil([fakeLlm("a", reviewJson(9))]);
+
+    await runOnce(h.runtime);
+
+    expect(h.syncCalls).toHaveLength(0);
+  });
+
+  test("no milestone, no sync", async () => {
+    const h = harness();
+    h.forgejo.addIssue("demo", "Plain", "", ["ai-factory"]);
+    h.setCouncil([fakeLlm("a", reviewJson(9))]);
+
+    await runOnce(h.runtime);
+
+    expect(h.syncCalls).toHaveLength(0);
+  });
+
+  test("a failing sync is reported but does not undo the merge", async () => {
+    const h = harness();
+    const issue = h.forgejo.addIssue("demo", "Last", "", ["ai-factory"], { id: 3, title: "M3" });
+    h.setSyncError(new Error("GITHUB_TOKEN is not set"));
+    h.setCouncil([fakeLlm("a", reviewJson(9))]);
+
+    const result = await runOnce(h.runtime);
+
+    expect(result.status).toBe("merged");
+    expect(h.forgejo.merged).toHaveLength(1);
+    expect((h.forgejo.comments.get(issue.number) ?? []).join("\n")).toContain("sync to GitHub failed");
   });
 });
 

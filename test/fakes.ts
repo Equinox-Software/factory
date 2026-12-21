@@ -14,6 +14,8 @@ export class FakeForgejo implements ForgejoApi {
   pulls: Array<PullRequest & { repo: string; head: string; base: string; title: string }> = [];
   diffs = new Map<number, string>();
   merged: Array<{ repo: string; index: number; method: string }> = [];
+  closed: number[] = [];
+  private issueState = new Map<number, "open" | "closed">();
   private nextIssue = 1;
   private nextPull = 100;
 
@@ -21,7 +23,13 @@ export class FakeForgejo implements ForgejoApi {
     this.repos.set(name, { defaultBranch: "main", mirror: false, htmlUrl: `https://forge.test/${name}`, ...info });
   }
 
-  addIssue(repo: string, title: string, body = "", labels: string[] = []): Issue {
+  addIssue(
+    repo: string,
+    title: string,
+    body = "",
+    labels: string[] = [],
+    milestone: { id: number; title: string } | null = null,
+  ): Issue {
     const owner = "nyx";
     const issue: Issue = {
       number: this.nextIssue++,
@@ -30,8 +38,10 @@ export class FakeForgejo implements ForgejoApi {
       body,
       labels,
       url: `https://forge.test/${owner}/${repo}/issues/${issueNumber(this.nextIssue - 1)}`,
+      milestone,
     };
     this.issues.set(repo, [...(this.issues.get(repo) ?? []), issue]);
+    this.issueState.set(issue.number, "open");
     return issue;
   }
 
@@ -59,10 +69,18 @@ export class FakeForgejo implements ForgejoApi {
     this.comments.set(issueNumber, [...(this.comments.get(issueNumber) ?? []), body]);
   }
 
-  closed: number[] = [];
-
   async closeIssue(_repo: RepoRef, issueNumber: number): Promise<void> {
     this.closed.push(issueNumber);
+    this.issueState.set(issueNumber, "closed");
+  }
+
+  async listMilestoneIssues(
+    repo: RepoRef,
+    milestoneId: number,
+  ): Promise<Array<{ number: number; state: "open" | "closed" }>> {
+    return (this.issues.get(repo.name) ?? [])
+      .filter((issue) => issue.milestone?.id === milestoneId)
+      .map((issue) => ({ number: issue.number, state: this.issueState.get(issue.number) ?? "open" }));
   }
 
   async createBranch(_repo: RepoRef, branch: string, from: string): Promise<void> {
