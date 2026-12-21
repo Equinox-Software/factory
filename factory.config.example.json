@@ -34,9 +34,9 @@
   },
   "council": {
     "models": [
-      "console-openrouter/anthropic/claude-sonnet-latest",
-      "console-openrouter/openai/gpt-latest",
-      "console-openrouter/google/gemini-pro-latest"
+      "console-openrouter/~anthropic/claude-sonnet-latest",
+      "console-openrouter/~openai/gpt-sol-latest",
+      "console-openrouter/~google/gemini-pro-latest"
     ],
     "threshold": 9,
     "aggregate": "average"
