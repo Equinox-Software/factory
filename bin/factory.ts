@@ -8,12 +8,13 @@
  */
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { loadConfigFile, forgejoToken } from "../src/config.ts";
+import { forgejoToken, loadConfigFile, originUrl, upstreamUrl } from "../src/config.ts";
 import { HttpForgejo } from "../src/forgejo.ts";
 import { opencodeAgent, opencodeLlm, ProcessRunner } from "../src/llm.ts";
 import { discoverSkills } from "../src/skills.ts";
 import { loadHomelab } from "../src/homelab.ts";
-import { prepareCheckout } from "../src/checkout.ts";
+import { prepareCheckout, syncToUpstream } from "../src/checkout.ts";
+import { checkChangelog, CHANGELOG } from "../src/changelog.ts";
 import { acquireLock } from "../src/lock.ts";
 import { readResources, assessCapacity } from "../src/resources.ts";
 import { runOnce, seedIssues, type RunOptions } from "../src/factory.ts";
@@ -93,12 +94,23 @@ async function main(): Promise<number> {
             },
             prepareCheckout: (repo, branch, base) =>
               prepareCheckout(runner, {
-                cloneUrl: `${config.forgejo.url.replace(/\/+$/, "")}/${repo.owner}/${repo.name}.git`,
+                originUrl: originUrl(config, repo),
+                upstreamUrl: upstreamUrl(config, repo.name),
                 workdir,
                 repoName: repo.name,
                 branch,
                 baseBranch: base,
                 token,
+              }),
+            changelog: {
+              exists: (cwd) => Bun.file(join(cwd, CHANGELOG)).exists(),
+              check: (cwd, baseRef) => checkChangelog(runner, cwd, baseRef),
+            },
+            syncUpstream: (repo, cwd, baseBranch) =>
+              syncToUpstream(runner, {
+                dir: cwd,
+                baseBranch,
+                githubToken: process.env[config.github.tokenEnv],
               }),
             skills,
             homelab,

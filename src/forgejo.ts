@@ -8,6 +8,8 @@ export interface ForgejoApi {
   addLabels(repo: RepoRef, issueNumber: number, labels: string[]): Promise<void>;
   comment(repo: RepoRef, issueNumber: number, body: string): Promise<void>;
   closeIssue(repo: RepoRef, issueNumber: number): Promise<void>;
+  /** Every issue (open and closed) of a milestone - the factory syncs GitHub once none is open. */
+  listMilestoneIssues(repo: RepoRef, milestoneId: number): Promise<Array<{ number: number; state: "open" | "closed" }>>;
   createBranch(repo: RepoRef, branch: string, from: string): Promise<void>;
   createPull(repo: RepoRef, input: { title: string; head: string; base: string; body: string }): Promise<PullRequest>;
   pullDiff(repo: RepoRef, index: number): Promise<string>;
@@ -20,6 +22,8 @@ interface ForgejoIssue {
   body: string;
   labels: Array<{ name: string }>;
   html_url: string;
+  milestone?: { id: number; title: string } | null;
+  state?: string;
 }
 
 /** Thin Forgejo (Gitea-compatible) REST client. */
@@ -78,6 +82,7 @@ export class HttpForgejo implements ForgejoApi {
         body: issue.body ?? "",
         labels: (issue.labels ?? []).map((entry) => entry.name),
         url: issue.html_url,
+        milestone: issue.milestone ?? null,
       }));
   }
 
@@ -122,6 +127,22 @@ export class HttpForgejo implements ForgejoApi {
 
   async closeIssue(repo: RepoRef, issueNumber: number): Promise<void> {
     await this.request("PATCH", `${this.repoPath(repo)}/issues/${issueNumber}`, { state: "closed" });
+  }
+
+  async listMilestoneIssues(
+    repo: RepoRef,
+    milestoneId: number,
+  ): Promise<Array<{ number: number; state: "open" | "closed" }>> {
+    const query = new URLSearchParams({
+      state: "all",
+      type: "issues",
+      milestones: String(milestoneId),
+      limit: "50",
+    });
+    const data = await this.request<ForgejoIssue[]>("GET", `${this.repoPath(repo)}/issues?${query}`);
+    return data
+      .filter((issue) => !("pull_request" in issue))
+      .map((issue) => ({ number: issue.number, state: issue.state === "closed" ? "closed" : "open" }));
   }
 
   async createBranch(repo: RepoRef, branch: string, from: string): Promise<void> {

@@ -5,6 +5,13 @@
     "owner": "acme"
   },
   "repos": ["storefront"],
+  "github": {
+    "owner": "PXNX",
+    "tokenEnv": "GITHUB_TOKEN",
+    "repos": {
+      "storefront": "Equinox-Software/storefront"
+    }
+  },
   "labels": {
     "ready": "ai-factory",
     "working": "ai-factory/working",

@@ -41,7 +41,14 @@ describe("HttpForgejo", () => {
   test("open issues are listed without pull requests", async () => {
     const { api, calls } = fakeForgejo(() =>
       json([
-        { number: 1, title: "real issue", body: "b", labels: [{ name: "ai-factory" }], html_url: "u1" },
+        {
+          number: 1,
+          title: "real issue",
+          body: "b",
+          labels: [{ name: "ai-factory" }],
+          html_url: "u1",
+          milestone: { id: 7, title: "M1" },
+        },
         { number: 2, title: "a PR", body: "", labels: [], html_url: "u2", pull_request: {} },
       ]),
     );
@@ -49,8 +56,26 @@ describe("HttpForgejo", () => {
 
     expect(issues.map((issue) => issue.number)).toEqual([1]);
     expect(issues[0].labels).toEqual(["ai-factory"]);
+    expect(issues[0].milestone).toEqual({ id: 7, title: "M1" });
     expect(calls[0].url).toContain("state=open");
     expect(calls[0].url).toContain("labels=ai-factory");
+  });
+
+  test("milestone issues are listed with their state", async () => {
+    const { api, calls } = fakeForgejo(() =>
+      json([
+        { number: 1, title: "a", body: "", labels: [], html_url: "u", state: "closed" },
+        { number: 2, title: "b", body: "", labels: [], html_url: "u", state: "open" },
+        { number: 3, title: "pr", body: "", labels: [], html_url: "u", pull_request: {} },
+      ]),
+    );
+
+    expect(await api.listMilestoneIssues(repo, 7)).toEqual([
+      { number: 1, state: "closed" },
+      { number: 2, state: "open" },
+    ]);
+    expect(calls[0].url).toContain("state=all");
+    expect(calls[0].url).toContain("milestones=7");
   });
 
   test("labels are resolved by name and created when missing", async () => {

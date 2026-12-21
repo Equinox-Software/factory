@@ -9,6 +9,8 @@ export interface ImplementerInput {
   homelab: HomelabContext | null;
   /** Test command the factory runs afterwards; the agent must make it pass. */
   testCommand: string | null;
+  /** The repo has a changelog.md that feat/fix commits must update. */
+  hasChangelog?: boolean;
   iteration: number;
   maxIterations: number;
   /** Council notes or test failures from the previous round. */
@@ -39,6 +41,11 @@ export function implementerPrompt(input: ImplementerInput): string {
       ? `4. The factory will run \`${input.testCommand}\` after you - it must pass.`
       : "4. Run the project's tests, formatter and type check yourself.",
     "5. Commit everything with a conventional commit message and `git push -u origin HEAD`.",
+    ...(input.hasChangelog
+      ? [
+          "- This repo has a changelog.md: every feat/fix commit must update it too. One entry per UTC day - merge into the existing day's entry instead of adding a second one, and write it in plain user-facing words.",
+        ]
+      : []),
     "",
     "## Host constraints",
     homelabBlock(input.homelab),

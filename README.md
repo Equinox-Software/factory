@@ -28,12 +28,33 @@ seed issues ──► pick a random ready issue ──► branch from main ─�
   API. The token comes from an env var and is never written to the config or
   the git checkout.
 
+## Git topology: origin is Forgejo, upstream is GitHub
+
+Every checkout has two remotes:
+
+- `origin` - the Forgejo repo (`forgejo.url`): branches are pushed and PRs are
+  opened and merged here.
+- `upstream` - the GitHub repo (`github.owner`, or `github.repos["<repo>"]`
+  for "owner/name" overrides): never touched during a normal run.
+
+Once a merge closes the **last open issue of a milestone**, the factory merges
+Forgejo's new commits into GitHub: it fetches both remotes, merges
+`origin/main` into a local copy of `upstream/main` and pushes it back (with a
+`GITHUB_TOKEN`, never in the remote URL). A failing sync is reported on the
+issue but does not undo the merge.
+
+**Changelog rule**: if a repo has a `changelog.md`, every `feat`/`fix` commit
+must update it. The prompt says so, and the factory enforces it: after each
+agent run it inspects the commits since `origin/main` and sends the work back
+if a feature/fix commit did not touch the changelog.
+
 ## Setup
 
 ```sh
 bun install
 cp factory.config.example.json factory.config.json   # edit repos, models, test commands
 export FORGEJO_TOKEN=...                               # Forgejo settings -> Applications -> token (repo+issue rights)
+export GITHUB_TOKEN=...                                # only for the milestone sync to GitHub
 bun run factory doctor --config factory.config.json    # reachability, resources, skills, ports
 ```
 
