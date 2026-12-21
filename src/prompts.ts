@@ -1,0 +1,73 @@
+import type { Issue } from "./types.ts";
+import { skillsBlock, type Skill } from "./skills.ts";
+import { homelabBlock, type HomelabContext } from "./homelab.ts";
+
+export interface ImplementerInput {
+  issue: Issue;
+  repo: { owner: string; name: string; defaultBranch: string; checkoutDir: string; branch: string };
+  skills: Skill[];
+  homelab: HomelabContext | null;
+  /** Test command the factory runs afterwards; the agent must make it pass. */
+  testCommand: string | null;
+  iteration: number;
+  maxIterations: number;
+  /** Council notes or test failures from the previous round. */
+  previousFeedback: string;
+}
+
+/** The prompt for one implementer run. Each run is a fresh opencode session. */
+export function implementerPrompt(input: ImplementerInput): string {
+  const { issue, repo } = input;
+  const lines = [
+    "You are an autonomous engineer in the software factory. Work alone, without asking questions.",
+    "",
+    `## Task: ${issue.repo.owner}/${issue.repo.name} issue #${issue.number}`,
+    `Title: ${issue.title}`,
+    "",
+    issue.body || "(no description)",
+    "",
+    "## Workspace",
+    `- Checkout: ${repo.checkoutDir} (you are already in it)`,
+    `- Branch: ${repo.branch}, created from ${repo.defaultBranch}. Commit and push to this branch only - never to ${repo.defaultBranch}.`,
+    "- The factory opens the pull request; you only push the branch.",
+    "",
+    "## How to work",
+    "1. Read the relevant code and the project's README/AGENTS docs before changing anything.",
+    "2. Implement the feature or fix the bug the issue asks for - minimal, in the project's style.",
+    "3. Add or update tests for what you changed and run the project's whole check set.",
+    input.testCommand
+      ? `4. The factory will run \`${input.testCommand}\` after you - it must pass.`
+      : "4. Run the project's tests, formatter and type check yourself.",
+    "5. Commit everything with a conventional commit message and `git push -u origin HEAD`.",
+    "",
+    "## Host constraints",
+    homelabBlock(input.homelab),
+    "",
+    "## Skills",
+    skillsBlock(input.skills, `${issue.title} ${issue.body}`),
+  ];
+
+  if (input.previousFeedback) {
+    lines.push(
+      "",
+      `## Round ${input.iteration} of ${input.maxIterations}: the council wants more`,
+      "The previous attempt was rejected. Fix these points, then push again:",
+      "",
+      input.previousFeedback,
+    );
+  } else {
+    lines.push("", `## Round 1 of ${input.maxIterations}`);
+  }
+
+  lines.push(
+    "",
+    "When done, reply with a short summary of what changed and the commands you ran.",
+  );
+  return lines.join("\n");
+}
+
+export interface SeedDraft {
+  repo: string;
+  title: string;
+  body?: string;
+}

@@ -1,0 +1,16 @@
+{
+  "name": "software-factory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI factory: picks Forgejo issues, implements them in a branch, has a 3-LLM council review the PR, and merges only at a score of 9+.",
+  "scripts": {
+    "factory": "bun run bin/factory.ts",
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "6.0.3"
+  }
+}
