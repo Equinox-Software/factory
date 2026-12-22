@@ -71,4 +71,25 @@ describe("implementerPrompt", () => {
     expect(prompt).toContain("devserve");
     expect(prompt).toContain("demo=3010");
   });
+
+  test("the shared board becomes ready-to-run commands", () => {
+    const prompt = implementerPrompt({
+      ...base,
+      board: {
+        url: "http://qdrant:6333",
+        collection: "swarm",
+        agent: "implementer",
+        task: "demo#42",
+        command: "BOARD_COLLECTION=swarm BOARD_AGENT=implementer bun /factory/bin/board.ts",
+      },
+      iteration: 1,
+      previousFeedback: "",
+    });
+
+    expect(prompt).toContain("## Shared board");
+    expect(prompt).toContain("http://qdrant:6333");
+    expect(prompt).toContain("bun /factory/bin/board.ts inbox");
+    expect(prompt).toContain("--parent demo#42");
+    expect(prompt).toContain("--task demo#42");
+  });
 });

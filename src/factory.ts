@@ -11,7 +11,7 @@ import type { FactoryConfig } from "./config.ts";
 import type { ForgejoApi } from "./forgejo.ts";
 import type { Llm } from "./llm.ts";
 import { aggregate, runCouncil } from "./council.ts";
-import { implementerPrompt, type SeedDraft } from "./prompts.ts";
+import { implementerPrompt, type BoardPromptInfo, type SeedDraft } from "./prompts.ts";
 import { assessCapacity } from "./resources.ts";
 import type { Skill } from "./skills.ts";
 import type { HomelabContext } from "./homelab.ts";
@@ -19,6 +19,8 @@ import type { GateResult } from "./changelog.ts";
 import { isMilestoneComplete } from "./milestones.ts";
 import type { SyncResult } from "./checkout.ts";
 import { clip, slugify } from "./util.ts";
+import type { Board } from "./board.ts";
+import { join } from "node:path";
 
 /** Everything the loop touches, injectable so tests run without network or LLMs. */
 export interface FactoryRuntime {
@@ -38,6 +40,8 @@ export interface FactoryRuntime {
   syncUpstream?: (repo: RepoRef, cwd: string, baseBranch: string) => Promise<SyncResult>;
   skills: Skill[];
   homelab: HomelabContext | null;
+  /** Shared coordination board (absent: the factory runs without one). */
+  board?: Board;
   log: (line: string) => void;
   random: () => number;
 }
@@ -75,6 +79,17 @@ export async function runOnce(runtime: FactoryRuntime, options: RunOptions = {})
     };
   }
 
+  const task = `${issue.repo.name}#${issue.number}`;
+  await boardOp(runtime, (board) => board.announce(`picked ${task} "${issue.title}"`));
+  const assignment = await boardOp(runtime, (board) => board.assign(task, { text: issue.title }));
+  if (assignment && !assignment.won) {
+    return {
+      status: "skipped",
+      issue,
+      reason: `board: ${assignment.winner ?? "another agent"} already holds ${task}`,
+    };
+  }
+
   const labels = config.labels;
   await forgejo.addLabels(issue.repo, issue.number, [labels.working]);
   const branch = `ai/issue-${issue.number}-${slugify(issue.title)}`;
@@ -88,7 +103,10 @@ export async function runOnce(runtime: FactoryRuntime, options: RunOptions = {})
 
   for (let iteration = 1; iteration <= config.agent.maxIterations; iteration++) {
     const beforeRun = assessCapacity(await runtime.resources(), config.resources);
-    if (!beforeRun.ok) return { status: "skipped", issue, reason: beforeRun.reason };
+    if (!beforeRun.ok) {
+      await boardOp(runtime, (board) => board.release(task));
+      return { status: "skipped", issue, reason: beforeRun.reason };
+    }
 
     log(`iteration ${iteration}/${config.agent.maxIterations}: running the implementer`);
     const agentResult = await runtime.agent.run(
@@ -105,11 +123,19 @@ export async function runOnce(runtime: FactoryRuntime, options: RunOptions = {})
         homelab: runtime.homelab,
         testCommand,
         hasChangelog,
+        board: runtime.board ? boardPrompt(runtime.board, task) : undefined,
         iteration,
         maxIterations: config.agent.maxIterations,
         previousFeedback: feedback,
       }),
       checkoutDir,
+    );
+
+    await boardOp(runtime, (board) =>
+      board.note(
+        `round ${iteration}: implementer ${agentResult.exitCode === 0 ? "finished" : `exited ${agentResult.exitCode}`}\n${clip(agentResult.stdout || agentResult.stderr, 800)}`,
+        { task },
+      ),
     );
 
     if (agentResult.exitCode !== 0) {
@@ -129,7 +155,10 @@ export async function runOnce(runtime: FactoryRuntime, options: RunOptions = {})
 
     if (testCommand) {
       const beforeTests = assessCapacity(await runtime.resources(), config.resources);
-      if (!beforeTests.ok) return { status: "skipped", issue, reason: beforeTests.reason };
+      if (!beforeTests.ok) {
+        await boardOp(runtime, (board) => board.release(task));
+        return { status: "skipped", issue, reason: beforeTests.reason };
+      }
 
       log(`running the test command for ${issue.repo.name}: ${testCommand}`);
       const tests = await runtime.runTests(issue.repo.name, checkoutDir);
@@ -166,6 +195,9 @@ export async function runOnce(runtime: FactoryRuntime, options: RunOptions = {})
       await forgejo.addLabels(issue.repo, issue.number, [labels.done]);
       await forgejo.closeIssue(issue.repo, issue.number);
       log(`merged pull request #${pull.number}`);
+      await boardOp(runtime, (board) =>
+        board.landed(task, `merged PR #${pull!.number} at council score ${outcome.score}/10`),
+      );
       await syncMilestone(runtime, issue, checkoutDir, repoInfo.defaultBranch);
       return { status: "merged", issue, pull, score: outcome.score, iterations: iteration };
     }
@@ -180,7 +212,46 @@ export async function runOnce(runtime: FactoryRuntime, options: RunOptions = {})
       (lastScore !== undefined ? ` (last council score ${lastScore}/10)` : "") +
       `.\n\n${feedback}`.trim(),
   );
+  await boardOp(runtime, (board) =>
+    board.landed(
+      task,
+      `needs a human after ${config.agent.maxIterations} rounds` +
+        (lastScore !== undefined ? ` (last council score ${lastScore}/10)` : ""),
+    ),
+  );
   return { status: "escalated", issue, pull: pull ?? undefined, score: lastScore, iterations: config.agent.maxIterations };
+}
+
+/** Board failures never fail the factory run - the board is coordination, not the work itself. */
+async function boardOp<T>(
+  runtime: FactoryRuntime,
+  operation: (board: Board) => Promise<T>,
+): Promise<T | null> {
+  if (!runtime.board) return null;
+  try {
+    return await operation(runtime.board);
+  } catch (error) {
+    runtime.log(`board: ${(error as Error).message}`);
+    return null;
+  }
+}
+
+/** The board instructions for the implementer prompt. */
+function boardPrompt(board: Board, task: string): BoardPromptInfo {
+  const { url, collection } = board.describe();
+  const env = [
+    ...(url ? [`BOARD_QDRANT_URL=${url}`] : []),
+    ...(collection ? [`BOARD_COLLECTION=${collection}`] : []),
+    "BOARD_AGENT=implementer",
+  ].join(" ");
+  const cli = join(import.meta.dir, "..", "bin", "board.ts");
+  return {
+    url: url ?? "(Qdrant)",
+    collection: collection ?? "factory-swarm",
+    agent: "implementer",
+    task,
+    command: `${env} bun ${cli}`,
+  };
 }
 
 /**

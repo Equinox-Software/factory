@@ -6,6 +6,7 @@
   "description": "AI factory: picks Forgejo issues, implements them in a branch, has a 3-LLM council review the PR, and merges only at a score of 9+.",
   "scripts": {
     "factory": "bun run bin/factory.ts",
+    "board": "bun run bin/board.ts",
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit"
   },

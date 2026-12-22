@@ -2,6 +2,37 @@ import type { Issue } from "./types.ts";
 import { skillsBlock, type Skill } from "./skills.ts";
 import { homelabBlock, type HomelabContext } from "./homelab.ts";
 
+export interface BoardPromptInfo {
+  url: string;
+  collection: string;
+  /** Name this agent writes under. */
+  agent: string;
+  /** Task id shared by everyone working on this issue. */
+  task: string;
+  /** Ready-to-run command prefix (env vars + the board CLI path). */
+  command: string;
+}
+
+/** Tells the implementer how to use the shared swarm board. */
+export function boardBlock(board: BoardPromptInfo): string {
+  return [
+    "## Shared board",
+    `You share a coordination board with the orchestrator and any sibling agents: Qdrant at ${board.url}, collection ${board.collection}.`,
+    `Your agent name is ${board.agent}; your task id is ${board.task}. Every command below is ready to run from the checkout:`,
+    "",
+    "```sh",
+    `${board.command} inbox`,
+    `${board.command} post notes "what you found"`,
+    `${board.command} post subtasks "a smaller piece" --parent ${board.task}`,
+    `${board.command} post landed "done: summary" --task ${board.task}`,
+    `${board.command} list --channel assign`,
+    `${board.command} search "some words"`,
+    "```",
+    "",
+    "Read your inbox before you start, post notes as you learn things another agent would need, and do not edit files that a live assignment in `list --channel assign` already covers.",
+  ].join("\n");
+}
+
 export interface ImplementerInput {
   issue: Issue;
   repo: { owner: string; name: string; defaultBranch: string; checkoutDir: string; branch: string };
@@ -11,6 +42,8 @@ export interface ImplementerInput {
   testCommand: string | null;
   /** The repo has a changelog.md that feat/fix commits must update. */
   hasChangelog?: boolean;
+  /** Shared swarm board, when the factory has one configured. */
+  board?: BoardPromptInfo;
   iteration: number;
   maxIterations: number;
   /** Council notes or test failures from the previous round. */
@@ -52,6 +85,7 @@ export function implementerPrompt(input: ImplementerInput): string {
     "",
     "## Skills",
     skillsBlock(input.skills, `${issue.title} ${issue.body}`),
+    ...(input.board ? ["", boardBlock(input.board)] : []),
   ];
 
   if (input.previousFeedback) {

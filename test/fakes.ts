@@ -3,6 +3,7 @@ import type { ForgejoApi } from "../src/forgejo.ts";
 import type { CommandResult } from "../src/types.ts";
 import type { CommandRunner } from "../src/llm.ts";
 import type { Llm } from "../src/llm.ts";
+import type { BoardFilter, BoardPoint, BoardStore } from "../src/board.ts";
 
 /** In-memory Forgejo that records every write. */
 export class FakeForgejo implements ForgejoApi {
@@ -138,4 +139,55 @@ export function fakeLlm(model: string, reply: string | Error): Llm {
 
 export function reviewJson(score: number, verdict = "looks fine", changes: string[] = []): string {
   return `Here is my review:\n\n\`\`\`json\n${JSON.stringify({ score, verdict, required_changes: changes })}\n\`\`\``;
+}
+
+/** In-memory BoardStore (a Qdrant stand-in) for board and factory tests. */
+export class MemoryBoardStore implements BoardStore {
+  points = new Map<string, Record<string, unknown>>();
+
+  async ensure(): Promise<void> {}
+
+  async upsert(points: BoardPoint[]): Promise<void> {
+    for (const point of points) this.points.set(point.id, point.payload);
+  }
+
+  async scroll(
+    filter: BoardFilter = {},
+    opts: { limit?: number; order?: "asc" | "desc" } = {},
+  ): Promise<BoardPoint[]> {
+    const tokens = filter.text
+      ? filter.text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+      : [];
+    const matched = [...this.points.entries()]
+      .filter(([, payload]) => {
+        for (const key of ["channel", "agent", "task", "parent", "status"] as const) {
+          if (filter[key] !== undefined && payload[key] !== filter[key]) return false;
+        }
+        if (filter.sinceMs !== undefined && Number(payload.ts_ms ?? 0) < filter.sinceMs) return false;
+        if (tokens.length > 0) {
+          const text = String(payload.text ?? "").toLowerCase();
+          if (!tokens.every((token) => text.includes(token))) return false;
+        }
+        return true;
+      })
+      .map(([id, payload]) => ({ id, payload }));
+    matched.sort(
+      (a, b) =>
+        Number(b.payload.ts_ms ?? 0) - Number(a.payload.ts_ms ?? 0) || a.id.localeCompare(b.id),
+    );
+    if (opts.order === "asc") matched.reverse();
+    return matched.slice(0, opts.limit ?? 100);
+  }
+
+  async delete(ids: string[]): Promise<void> {
+    for (const id of ids) this.points.delete(id);
+  }
+
+  async count(filter: BoardFilter = {}): Promise<number> {
+    return (await this.scroll(filter, { limit: Number.MAX_SAFE_INTEGER })).length;
+  }
+
+  describe(): { url: string; collection: string } {
+    return { url: "memory://board", collection: "memory" };
+  }
 }

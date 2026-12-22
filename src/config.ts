@@ -32,6 +32,16 @@ export interface FactoryConfig {
     dir: string;
     portsFile: string;
   } | null;
+  /** Shared coordination board for the agents (null: no board). */
+  board: {
+    /** Qdrant REST URL. */
+    url: string;
+    collection: string;
+    /** Name the orchestrator writes under. */
+    agent: string;
+    /** A claim older than this may be taken over. */
+    claimTtlMinutes: number;
+  } | null;
   agent: {
     /** opencode model reference, e.g. "opencode/subq-savant-1.4-free". */
     model: string;
@@ -81,6 +91,7 @@ export function defaultConfig(): FactoryConfig {
       dir: "~/homelab-quadlets",
       portsFile: "scripts/dev-ports.tsv",
     },
+    board: null,
     agent: {
       model: "opencode/subq-savant-1.4-free",
       maxIterations: 3,
@@ -105,7 +116,13 @@ export function defaultConfig(): FactoryConfig {
 
 function merge<T>(base: T, override: unknown): T {
   if (override === null || override === undefined) return base;
-  if (Array.isArray(base) || typeof base !== "object" || Array.isArray(override) || typeof override !== "object") {
+  if (
+    base === null ||
+    Array.isArray(base) ||
+    typeof base !== "object" ||
+    Array.isArray(override) ||
+    typeof override !== "object"
+  ) {
     return override as T;
   }
   const result: Record<string, unknown> = { ...(base as Record<string, unknown>) };
@@ -146,6 +163,12 @@ export function validateConfig(config: FactoryConfig): string[] {
   }
   if (config.agent.maxIterations < 1) errors.push("agent.maxIterations must be at least 1");
   if (config.agent.timeoutMinutes < 1) errors.push("agent.timeoutMinutes must be at least 1");
+  if (config.board) {
+    if (!config.board.url.startsWith("http")) errors.push("board.url must be an http(s) URL");
+    if (!config.board.collection) errors.push("board.collection is required");
+    if (!config.board.agent) errors.push("board.agent is required");
+    if (config.board.claimTtlMinutes < 1) errors.push("board.claimTtlMinutes must be at least 1");
+  }
   if (config.resources.minAvailableMb < 0) errors.push("resources.minAvailableMb must not be negative");
   return errors;
 }

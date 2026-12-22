@@ -9,6 +9,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { forgejoToken, loadConfigFile, originUrl, upstreamUrl } from "../src/config.ts";
+import { Board, QdrantStore } from "../src/board.ts";
 import { HttpForgejo } from "../src/forgejo.ts";
 import { opencodeAgent, opencodeLlm, ProcessRunner } from "../src/llm.ts";
 import { discoverSkills } from "../src/skills.ts";
@@ -114,6 +115,13 @@ async function main(): Promise<number> {
               }),
             skills,
             homelab,
+            board: config.board
+              ? new Board({
+                  store: new QdrantStore({ url: config.board.url, collection: config.board.collection }),
+                  agent: config.board.agent,
+                  claimTtlMs: config.board.claimTtlMinutes * 60_000,
+                })
+              : undefined,
             log,
             random: Math.random,
           },
@@ -144,6 +152,21 @@ async function main(): Promise<number> {
         console.log(`homelab: ${homelab.ports.length} dev ports, ${homelab.services.length} quadlet services`);
       }
       console.log("council models:", config.council.models.join(", "));
+      if (config.board) {
+        try {
+          const board = new Board({
+            store: new QdrantStore({ url: config.board.url, collection: config.board.collection }),
+            agent: config.board.agent,
+          });
+          const status = await board.status();
+          console.log(
+            `board: ${config.board.url} collection=${config.board.collection} entries=${status.total}`,
+            status.channels,
+          );
+        } catch (error) {
+          console.log(`board: unreachable at ${config.board.url} (${(error as Error).message})`);
+        }
+      }
       for (const name of config.repos) {
         const info = await forgejo.getRepo({ owner: config.forgejo.owner, name });
         console.log(`repo ${name}: branch=${info.defaultBranch} mirror=${info.mirror} ${info.htmlUrl}`);
