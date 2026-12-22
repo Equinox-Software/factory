@@ -24,6 +24,12 @@
     "dir": "~/homelab-quadlets",
     "portsFile": "scripts/dev-ports.tsv"
   },
+  "board": {
+    "url": "http://localhost:6333",
+    "collection": "factory-swarm",
+    "agent": "factory",
+    "claimTtlMinutes": 120
+  },
   "agent": {
     "model": "opencode/subq-savant-1.4-free",
     "maxIterations": 3,

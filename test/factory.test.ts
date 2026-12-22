@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { defaultConfig, type FactoryConfig } from "../src/config.ts";
 import { runOnce, seedIssues, type FactoryRuntime } from "../src/factory.ts";
+import { Board } from "../src/board.ts";
 import type { CommandResult, ResourceSnapshot } from "../src/types.ts";
 import type { Llm } from "../src/llm.ts";
-import { FakeForgejo, fakeLlm, reviewJson } from "./fakes.ts";
+import { FakeForgejo, MemoryBoardStore, fakeLlm, reviewJson } from "./fakes.ts";
 
 const OK: CommandResult = { exitCode: 0, stdout: "ok", stderr: "" };
 const FAIL: CommandResult = { exitCode: 1, stdout: "boom", stderr: "boom" };
@@ -295,6 +296,57 @@ describe("runOnce", () => {
     expect(h.prompts[0]).toContain("add-feature");
     expect(h.prompts[0]).toContain("ONE heavy job");
     expect(h.prompts[0]).toContain("demo=3010");
+  });
+
+  test("the shared board gets the run announced, assigned and landed", async () => {
+    const h = harness();
+    const board = new Board({ store: new MemoryBoardStore(), agent: "factory" });
+    h.runtime.board = board;
+    h.forgejo.addIssue("demo", "Widget", "", ["ai-factory"]);
+    h.setCouncil([fakeLlm("a", reviewJson(9))]);
+
+    const result = await runOnce(h.runtime);
+
+    expect(result.status).toBe("merged");
+    const entries = await board.list({}, { limit: 100 });
+    const lines = entries.map((entry) => `${entry.channel}:${entry.text}`);
+    expect(lines.some((line) => line.startsWith("announce:picked demo#1"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("assign:Widget"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("notes:round 1"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("landed:merged PR"))).toBe(true);
+    expect(h.prompts[0]).toContain("## Shared board");
+    expect(h.prompts[0]).toContain("BOARD_AGENT=implementer");
+    expect(h.prompts[0]).toContain("demo#1");
+  });
+
+  test("a task another agent holds on the board is skipped", async () => {
+    const h = harness();
+    const store = new MemoryBoardStore();
+    await new Board({ store, agent: "other", claimToken: () => "00000000" }).assign("demo#1");
+    h.runtime.board = new Board({ store, agent: "factory", claimToken: () => "ffffffff" });
+    h.forgejo.addIssue("demo", "Widget", "", ["ai-factory"]);
+
+    const result = await runOnce(h.runtime);
+
+    expect(result.status).toBe("skipped");
+    expect(result.reason).toContain("other");
+    expect(h.prompts).toHaveLength(0);
+  });
+
+  test("a broken board does not break the run", async () => {
+    const h = harness();
+    const store = new MemoryBoardStore();
+    store.scroll = async () => {
+      throw new Error("board down");
+    };
+    h.runtime.board = new Board({ store, agent: "factory" });
+    h.forgejo.addIssue("demo", "Widget", "", ["ai-factory"]);
+    h.setCouncil([fakeLlm("a", reviewJson(9))]);
+
+    const result = await runOnce(h.runtime);
+
+    expect(result.status).toBe("merged");
+    expect(h.logs.join("\n")).toContain("board: board down");
   });
 
   test("a changelog violation is fed back before the council", async () => {

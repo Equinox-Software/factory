@@ -55,6 +55,34 @@ describe("config", () => {
       .toThrow(/invalid config/);
   });
 
+  test("the board is optional but validated when present", () => {
+    expect(parseConfig(JSON.stringify({ repos: ["a"] })).board).toBeNull();
+
+    const config = defaultConfig();
+    config.board = { url: "nope", collection: "", agent: "", claimTtlMinutes: 0 };
+    const errors = validateConfig(config).join("\n");
+
+    expect(errors).toContain("board.url");
+    expect(errors).toContain("board.collection");
+    expect(errors).toContain("board.agent");
+    expect(errors).toContain("board.claimTtlMinutes");
+  });
+
+  test("a board object replaces the null default", () => {
+    const config = parseConfig(
+      JSON.stringify({
+        repos: ["a"],
+        board: { url: "http://q:6333", collection: "swarm", agent: "factory", claimTtlMinutes: 30 },
+      }),
+    );
+    expect(config.board).toEqual({
+      url: "http://q:6333",
+      collection: "swarm",
+      agent: "factory",
+      claimTtlMinutes: 30,
+    });
+  });
+
   test("the token comes from the environment, never the config", () => {
     const config = parseConfig(JSON.stringify({ repos: ["a"] }));
     expect(forgejoToken(config, { FORGEJO_TOKEN: "secret" })).toBe("secret");

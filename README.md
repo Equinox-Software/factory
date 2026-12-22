@@ -32,6 +32,43 @@ seed issues ──► pick a random ready issue ──► branch from main ─�
   API. The token comes from an env var and is never written to the config or
   the git checkout.
 
+## Shared board (agent coordination)
+
+Instead of talking to each other, the agents coordinate through one shared
+board of Qdrant points - the same pattern as the `announce`, `assign`, `notes`,
+`subtasks` and `landed` tables multi-agent teams invent when they only have a
+database:
+
+| Channel | What goes there |
+|---|---|
+| `announce` | broadcasts: "picked issue 42", "council starts" |
+| `assign` | task claims - a lock-free election guarantees exactly one winner |
+| `notes` | findings another agent should not have to rediscover |
+| `subtasks` | a big task split into independently claimable pieces |
+| `landed` | finished work, so nobody starts it again |
+
+Qdrant is only the shared store (payload-only points, no embedding model);
+text search uses a full-text payload index. Every subagent gets the same
+`board` CLI:
+
+```sh
+bun run board post announce "starting on the checkout fix"
+bun run board post notes "the bug is in parseArgs, not the template" --task bike-sv#42
+bun run board post subtasks "write the regression test" --parent bike-sv#42
+bun run board post landed "merged" --task bike-sv#42
+bun run board assign bike-sv#42          # claim it; exactly one agent wins
+bun run board inbox                     # broadcasts, my claims, open subtasks, notes
+bun run board list --channel assign     # who is working on what
+bun run board search "parseArgs"
+bun run board status
+```
+
+Subagents share a board through `BOARD_QDRANT_URL`, `BOARD_COLLECTION` and
+`BOARD_AGENT`; the factory puts the ready-to-run command into the implementer
+prompt. Configure it under `board` in `factory.config.json` (omit it or set it
+to `null` to turn coordination off); `bun run factory doctor` checks that
+Qdrant answers.
+
 ## Git topology: origin is Forgejo, upstream is GitHub
 
 Every checkout has two remotes:
