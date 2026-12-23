@@ -12,6 +12,15 @@
       "example-app": "my-org/example-app"
     }
   },
+  "providers": {
+    "bitbucket": {
+      "kind": "bitbucket",
+      "url": "https://bitbucket.org",
+      "owner": "acme",
+      "tokenEnv": "BITBUCKET_TOKEN",
+      "user": "acme-bot"
+    }
+  },
   "labels": {
     "ready": "ai-factory",
     "working": "ai-factory/working",

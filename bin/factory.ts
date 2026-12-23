@@ -4,17 +4,19 @@
  *
  *   bun run bin/factory.ts run    --config factory.config.json [--repo my-app] [--issue 12] [--dry-run]
  *   bun run bin/factory.ts seed   --config factory.config.json --file issues.json
+ *   bun run bin/factory.ts clone  <url> [--name my-app] [--into ~/factory-work]
  *   bun run bin/factory.ts doctor --config factory.config.json
  */
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { forgejoToken, loadConfigFile, originUrl, upstreamUrl } from "../src/config.ts";
+import { defaultConfig, forgejoToken, loadConfigFile, originUrl, upstreamUrl } from "../src/config.ts";
+import { configuredProviders, gitAuthArgs, parseRepoUrl, providerForUrl, providerHost, providerToken } from "../src/providers.ts";
 import { Board, QdrantStore } from "../src/board.ts";
 import { HttpForgejo } from "../src/forgejo.ts";
 import { opencodeAgent, opencodeLlm, ProcessRunner } from "../src/llm.ts";
 import { discoverSkillsFrom } from "../src/skills.ts";
 import { loadHomelab } from "../src/homelab.ts";
-import { prepareCheckout, syncToUpstream } from "../src/checkout.ts";
+import { cloneProject, prepareCheckout, syncToUpstream } from "../src/checkout.ts";
 import { checkChangelog, CHANGELOG } from "../src/changelog.ts";
 import { acquireLock } from "../src/lock.ts";
 import { readResources, assessCapacity } from "../src/resources.ts";
@@ -30,18 +32,28 @@ interface Flags {
   issue?: number;
   dryRun: boolean;
   file?: string;
+  name?: string;
+  into?: string;
+  provider?: string;
+  /** Non-flag arguments, e.g. the clone URL. */
+  positionals: string[];
 }
 
 function parseFlags(args: string[]): Flags {
-  const flags: Flags = { config: "factory.config.json", dryRun: false };
+  const flags: Flags = { config: "factory.config.json", dryRun: false, positionals: [] };
   for (let i = 0; i < args.length; i++) {
     switch (args[i]) {
       case "--config": flags.config = args[++i]; break;
       case "--repo": flags.repo = args[++i]; break;
       case "--issue": flags.issue = Number(args[++i]); break;
       case "--file": flags.file = args[++i]; break;
+      case "--name": flags.name = args[++i]; break;
+      case "--into": flags.into = args[++i]; break;
+      case "--provider": flags.provider = args[++i]; break;
       case "--dry-run": flags.dryRun = true; break;
-      default: throw new Error(`unknown flag ${args[i]}`);
+      default:
+        if (args[i].startsWith("--")) throw new Error(`unknown flag ${args[i]}`);
+        flags.positionals.push(args[i]);
     }
   }
   return flags;
@@ -53,9 +65,13 @@ function log(line: string): void {
 
 async function main(): Promise<number> {
   const flags = parseFlags(rest);
-  const config = await loadConfigFile(flags.config);
-  // doctor also works anonymously (public repos read fine without a token)
-  const token = command === "doctor"
+  // clone can run without a config file: providers and the workspace are
+  // optional then, and defaults apply.
+  const hasConfig = await Bun.file(expandHome(flags.config)).exists();
+  const config = command === "clone" && !hasConfig ? defaultConfig() : await loadConfigFile(flags.config);
+  // doctor also works anonymously (public repos read fine without a token),
+  // and clone uses the token of whichever provider it clones from.
+  const token = command === "doctor" || command === "clone"
     ? (process.env[config.forgejo.tokenEnv] ?? "")
     : forgejoToken(config);
   const forgejo = new HttpForgejo(config.forgejo.url, token);
@@ -142,9 +158,53 @@ async function main(): Promise<number> {
       return 0;
     }
 
+    case "clone": {
+      const url = flags.positionals[0];
+      if (!url) throw new Error("clone needs a repository URL: factory clone <url> [--name my-app] [--into ~/factory-work]");
+      const repo = parseRepoUrl(url);
+      const fallbackName = url.replace(/\/+$/, "").split(/[/:]/).pop()?.replace(/\.git$/i, "");
+      const name = flags.name ?? repo?.name ?? fallbackName;
+      if (!name) throw new Error(`cannot work out a project name from ${url} - pass --name`);
+
+      let entry = providerForUrl(config, url);
+      if (flags.provider) {
+        entry = configuredProviders(config).find((candidate) => candidate.name === flags.provider) ?? null;
+        if (!entry) {
+          throw new Error(`no provider named ${flags.provider} - configured: ${configuredProviders(config).map((candidate) => candidate.name).join(", ")}`);
+        }
+      }
+      if (entry && repo && providerHost(entry.provider.url) !== repo.host) {
+        // Never send a provider's token to a different host.
+        throw new Error(`provider ${entry.name} is for ${providerHost(entry.provider.url)}, but ${url} is on ${repo.host}`);
+      }
+      const providerAuthToken = entry ? providerToken(entry.provider) : "";
+      const auth = entry ? gitAuthArgs(entry.provider, providerAuthToken) : [];
+      const workdir = expandHome(flags.into ?? config.workdir);
+      const result = await cloneProject(runner, {
+        // With a provider token, clone over https with its auth; otherwise
+        // keep the URL as given (ssh keeps working with the user's keys).
+        url: entry && repo && auth.length > 0 ? repo.cloneUrl : url,
+        workdir,
+        name,
+        auth,
+      });
+      const via = entry ? ` via ${entry.name}${providerAuthToken ? "" : " (no token)"}` : " (anonymous)";
+      log(`${result.reused ? "updated" : "cloned"} ${url} in ${result.dir}${via}`);
+      console.log(result.dir);
+      return 0;
+    }
+
     case "doctor": {
       const snapshot = await readResources();
       console.log("resources:", snapshot, assessCapacity(snapshot, config.resources));
+      console.log("providers:");
+      for (const { name, provider } of configuredProviders(config)) {
+        const providerAuthToken = providerToken(provider);
+        const state = provider.tokenEnv ? (providerAuthToken ? " (set)" : " (missing)") : "";
+        console.log(
+          `  ${name.padEnd(12)} ${provider.kind.padEnd(9)} ${provider.url} owner=${provider.owner || "-"} token=${provider.tokenEnv || "-"}${state}`,
+        );
+      }
       const skills = await discoverSkillsFrom(config.skillsDirs);
       console.log(`skills (${skills.length}):`, skills.map((skill) => skill.name).join(", "));
       if (config.homelab) {
@@ -175,7 +235,7 @@ async function main(): Promise<number> {
     }
 
     default:
-      console.error("usage: factory.ts run|seed|doctor --config factory.config.json [...]");
+      console.error("usage: factory.ts run|seed|clone|doctor --config factory.config.json [...]");
       return 2;
   }
 }

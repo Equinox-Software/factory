@@ -47,9 +47,10 @@ field except the token is plain JSON:
 | `forgejo.tokenEnv` | Name of the env var holding the API token (never the token itself). |
 | `repos` | Repos the factory may work on. |
 | `github.owner`, `github.repos`, `github.tokenEnv` | The upstream GitHub side used for milestone syncs. |
+| `providers` | Extra git hosts (Bitbucket, GitLab, another Forgejo, ...) for cloning and pushing, keyed by name. A key `forgejo` or `github` overrides that role. |
 | `labels` | The four labels the workflow uses. |
-| `workdir` | Where checkouts and the lock file live. |
-| `skillsDir` | Directory scanned for agent skills. |
+| `workdir` | The workspace: where checkouts and the lock file live. |
+| `skillsDirs` | Directories scanned for agent skills. |
 | `homelab` | Optional: dev-server ports and quadlet service lists shown to the agent. |
 | `agent.model` | The `opencode` model that implements issues. |
 | `agent.maxIterations`, `agent.timeoutMinutes` | Round cap and hard timeout per run. |
@@ -61,10 +62,33 @@ The token is read from the environment (`export FORGEJO_TOKEN=...`) and is
 never written to the config, the checkout or a remote URL. `GITHUB_TOKEN` is
 only needed when a milestone sync pushes to GitHub.
 
+### Git providers
+
+`forgejo` and `github` are always configured as providers (from their blocks).
+Add any other host under `providers`:
+
+```json
+"providers": {
+  "bitbucket": {
+    "kind": "bitbucket",
+    "url": "https://bitbucket.org",
+    "owner": "acme",
+    "tokenEnv": "BITBUCKET_TOKEN",
+    "user": "acme-bot"
+  }
+}
+```
+
+`kind` (`forgejo`, `gitea`, `github`, `bitbucket`, `gitlab`, `generic`) decides
+how the token is sent to git; `tokenEnv` names the environment variable, and
+the token itself is never stored. `user` is the basic-auth username where a
+host needs one (Bitbucket app passwords). `doctor` lists every provider and
+whether its token is set.
+
 ## Commands
 
 ```sh
-# check reachability, resources, skills, ports and the council models
+# check reachability, resources, skills, ports, providers and the council models
 bun run factory doctor --config factory.config.json
 
 # put issues into the queue (they get the "ai-factory" label)
@@ -76,11 +100,16 @@ bun run factory run --config factory.config.json
 # look before acting, or target one repo/issue
 bun run factory run --config factory.config.json --dry-run
 bun run factory run --config factory.config.json --repo my-app --issue 42
+
+# clone a project into the workspace (workdir), using the matching provider's token
+bun run factory clone https://bitbucket.org/acme/my-app.git
+bun run factory clone git@github.com:acme/my-app.git --name app --into ~/factory-work
 ```
 
 `seed` reads a JSON array of `{ "repo", "title", "body" }` drafts and creates
 the issues on Forgejo. `doctor` works anonymously for public repos; everything
-that writes needs the token.
+that writes needs the token. `clone` reuses an existing checkout only when its
+origin matches; otherwise it refuses rather than overwriting it.
 
 ## Labels and milestones
 
