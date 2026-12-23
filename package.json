@@ -7,6 +7,8 @@
   "scripts": {
     "factory": "bun run bin/factory.ts",
     "board": "bun run bin/board.ts",
+    "build": "bun build --compile --aot --outfile dist/factory bin/factory.ts",
+    "e2e": "FACTORY_BIN=dist/factory bun test test/e2e",
     "cg": "spannercg",
     "cg:explore": "spannercg explore",
     "cg:node": "spannercg node",
@@ -18,6 +20,7 @@
   },
   "devDependencies": {
     "@types/bun": "latest",
+    "happy-dom": "^21.0.4",
     "typescript": "6.0.3"
   }
 }

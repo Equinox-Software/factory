@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Stand-in for the opencode CLI: the implementer actually edits and pushes the
+# checkout; council reviewers answer with review JSON. FAKE_REVIEW_SCORE picks
+# the score, so one script covers the approved and the rejected path.
+set -euo pipefail
+
+model=""
+prompt=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    run) shift ;;
+    --model) model="$2"; shift 2 ;;
+    --auto) shift ;;
+    *) prompt="$1"; shift ;;
+  esac
+done
+
+if [ -n "${FAKE_OPENCODE_LOG:-}" ]; then
+  echo "$model" >> "$FAKE_OPENCODE_LOG"
+fi
+
+case "$model" in
+  fake/agent)
+    branch=$(git symbolic-ref --short HEAD)
+    echo "implemented by the fake agent" >> FEATURE.md
+    git add -A
+    git -c user.name=Agent -c user.email=agent@e2e commit -q -m "feat(demo): Implement the issue"
+    git push -q origin "HEAD:$branch"
+    echo "agent: committed and pushed $branch"
+    ;;
+  fake/reviewer-*)
+    score="${FAKE_REVIEW_SCORE:-9}"
+    echo "{\"score\": $score, \"verdict\": \"Reviewed: change is small and the tests pass.\", \"required_changes\": []}"
+    ;;
+  *)
+    echo "fake opencode: unknown model $model" >&2
+    exit 1
+    ;;
+esac
