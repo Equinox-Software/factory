@@ -110,7 +110,7 @@ function issueNumber(n: number): string {
 
 /** Records commands and answers them by a handler. */
 export class FakeRunner implements CommandRunner {
-  calls: Array<{ cmd: string; args: string[]; cwd?: string }> = [];
+  calls: Array<{ cmd: string; args: string[]; cwd?: string; timeoutMs?: number }> = [];
 
   constructor(
     private readonly handler: (cmd: string, args: string[], cwd?: string) => CommandResult | Promise<CommandResult> = () => ({
@@ -121,7 +121,7 @@ export class FakeRunner implements CommandRunner {
   ) {}
 
   async run(cmd: string, args: string[], opts: { cwd?: string; timeoutMs?: number } = {}): Promise<CommandResult> {
-    this.calls.push({ cmd, args, cwd: opts.cwd });
+    this.calls.push({ cmd, args, cwd: opts.cwd, timeoutMs: opts.timeoutMs });
     return this.handler(cmd, args, opts.cwd);
   }
 }
