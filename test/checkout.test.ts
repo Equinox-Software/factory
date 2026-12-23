@@ -161,12 +161,23 @@ describe("prepareCheckout", () => {
 });
 
 describe("syncToUpstream", () => {
+  const upstreamUrl = "https://github.com/PXNX/demo.git";
+  const runnerFor = (answers: Record<string, string>, remoteUrl = upstreamUrl) =>
+    new FakeRunner((cmd, args) => {
+      if (args[0] === "remote" && args[1] === "get-url") {
+        return { exitCode: 0, stdout: `${remoteUrl}\n`, stderr: "" };
+      }
+      if (args[0] === "rev-list") {
+        return { exitCode: 0, stdout: `${answers.commits ?? "0"}\n`, stderr: "" };
+      }
+      if (args[0] === "merge" && answers.mergeFails) {
+        return { exitCode: 1, stdout: "", stderr: "CONFLICT (content): merge conflict in x" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+
   test("nothing new means nothing is pushed", async () => {
-    const runner = new FakeRunner((cmd, args) =>
-      args[0] === "rev-list"
-        ? { exitCode: 0, stdout: "0\n", stderr: "" }
-        : { exitCode: 0, stdout: "", stderr: "" },
-    );
+    const runner = runnerFor({ commits: "0" });
 
     const result = await syncToUpstream(runner, {
       dir: "/work/demo",
@@ -175,15 +186,16 @@ describe("syncToUpstream", () => {
     });
 
     expect(result).toEqual({ commits: 0, pushed: false });
-    expect(commands(runner)).toEqual(["fetch origin", "fetch upstream", "rev-list --count upstream/main..origin/main"]);
+    expect(commands(runner)).toEqual([
+      "remote get-url upstream",
+      "fetch origin",
+      "fetch upstream",
+      "rev-list --count upstream/main..origin/main",
+    ]);
   });
 
   test("new Forgejo commits are merged into upstream main and pushed", async () => {
-    const runner = new FakeRunner((cmd, args) =>
-      args[0] === "rev-list"
-        ? { exitCode: 0, stdout: "3\n", stderr: "" }
-        : { exitCode: 0, stdout: "", stderr: "" },
-    );
+    const runner = runnerFor({ commits: "3" });
 
     const result = await syncToUpstream(runner, {
       dir: "/work/demo",
@@ -193,6 +205,7 @@ describe("syncToUpstream", () => {
 
     expect(result).toEqual({ commits: 3, pushed: true });
     expect(commands(runner)).toEqual([
+      "remote get-url upstream",
       "fetch origin",
       "fetch upstream",
       "rev-list --count upstream/main..origin/main",
@@ -206,12 +219,8 @@ describe("syncToUpstream", () => {
     expect(push?.args.join(" ")).not.toContain("gh");
   });
 
-  test("without a GitHub token the push is refused clearly", async () => {
-    const runner = new FakeRunner((cmd, args) =>
-      args[0] === "rev-list"
-        ? { exitCode: 0, stdout: "1\n", stderr: "" }
-        : { exitCode: 0, stdout: "", stderr: "" },
-    );
+  test("an https upstream without a GitHub token is refused clearly", async () => {
+    const runner = runnerFor({ commits: "1" });
 
     await expect(
       syncToUpstream(runner, { dir: "/work/demo", baseBranch: "main" }),
@@ -220,12 +229,18 @@ describe("syncToUpstream", () => {
     expect(commands(runner)).not.toContain("checkout -B sync/main upstream/main");
   });
 
+  test("a local upstream mirror needs no token", async () => {
+    const runner = runnerFor({ commits: "2" }, "/tmp/opencode/upstream/PXNX/demo.git");
+
+    const result = await syncToUpstream(runner, { dir: "/work/demo", baseBranch: "main" });
+
+    expect(result).toEqual({ commits: 2, pushed: true });
+    const push = runner.calls.find((call) => call.args.includes("push"));
+    expect(push?.args.some((arg) => arg.startsWith("http.extraHeader"))).toBe(false);
+  });
+
   test("a merge conflict is reported", async () => {
-    const runner = new FakeRunner((cmd, args) => {
-      if (args[0] === "rev-list") return { exitCode: 0, stdout: "2\n", stderr: "" };
-      if (args[0] === "merge") return { exitCode: 1, stdout: "", stderr: "CONFLICT (content): merge conflict in x" };
-      return { exitCode: 0, stdout: "", stderr: "" };
-    });
+    const runner = runnerFor({ commits: "2", mergeFails: "yes" });
 
     await expect(
       syncToUpstream(runner, { dir: "/work/demo", baseBranch: "main", githubToken: "gh" }),

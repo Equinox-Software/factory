@@ -118,6 +118,18 @@ describe("config", () => {
     expect(upstreamUrl(config, "sdui")).toBe("https://github.com/Equinox-Software/sdui.git");
   });
 
+  test("a separate git URL and a custom GitHub base are honoured", () => {
+    const config = parseConfig(
+      JSON.stringify({
+        repos: ["a"],
+        forgejo: { gitUrl: "ssh://git@forge.test" },
+        github: { url: "https://github.example" },
+      }),
+    );
+    expect(originUrl(config, { owner: "o", name: "r" })).toBe("ssh://git@forge.test/o/r.git");
+    expect(upstreamUrl(config, "a")).toBe("https://github.example/PXNX/a.git");
+  });
+
   test("trailing slashes in the Forgejo URL do not double up", () => {
     const config = parseConfig(JSON.stringify({ repos: ["a"], forgejo: { url: "https://forge.test/" } }));
     expect(originUrl(config, { owner: "o", name: "r" })).toBe("https://forge.test/o/r.git");

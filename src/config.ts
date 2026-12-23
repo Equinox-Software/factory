@@ -23,6 +23,8 @@ export interface GitProvider {
 export interface FactoryConfig {
   forgejo: {
     url: string;
+    /** Where git clones come from when it differs from the API URL (e.g. SSH). Defaults to url. */
+    gitUrl?: string;
     /** Name of the env var holding the API token (never the token itself). */
     tokenEnv: string;
     owner: string;
@@ -31,6 +33,8 @@ export interface FactoryConfig {
   repos: string[];
   /** Where the upstream (GitHub) side lives; origin is always Forgejo. */
   github: {
+    /** Base URL for upstream remotes (GitHub Enterprise, or a local mirror). */
+    url?: string;
     owner: string;
     /** Env var with a GitHub token for the milestone sync pushes. */
     tokenEnv: string;
@@ -250,12 +254,13 @@ export function forgejoToken(config: FactoryConfig, env: Record<string, string |
  */
 export function upstreamUrl(config: FactoryConfig, repoName: string): string {
   const path = config.github.repos[repoName] ?? `${config.github.owner}/${repoName}`;
-  return `https://github.com/${path}.git`;
+  return `${(config.github.url ?? "https://github.com").replace(/\/+$/, "")}/${path}.git`;
 }
 
 /** The Forgejo clone URL of a repo (the origin remote). */
 export function originUrl(config: FactoryConfig, repo: { owner: string; name: string }): string {
-  return `${config.forgejo.url.replace(/\/+$/, "")}/${repo.owner}/${repo.name}.git`;
+  const base = (config.forgejo.gitUrl ?? config.forgejo.url).replace(/\/+$/, "");
+  return `${base}/${repo.owner}/${repo.name}.git`;
 }
 
 export async function loadConfigFile(path: string): Promise<FactoryConfig> {
