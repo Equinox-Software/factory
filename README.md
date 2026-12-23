@@ -165,10 +165,31 @@ See `factory.config.example.json`. The token is only ever named by
 ## Tests
 
 ```sh
-bun test          # unit + orchestration tests (no network, no LLMs)
+bun test          # unit, orchestration and e2e tests
+bun run e2e       # e2e only, against the compiled dist/factory binary
 bunx tsc --noEmit
 ```
 
 The orchestration is tested through `FactoryRuntime`, an injected interface:
 the fake Forgejo, agent, council and resource snapshot drive the full loop
 (merge, iterate, escalate, test-feedback, mirror skip, dry-run).
+
+The e2e suite (`test/e2e/`) runs the real CLI as a child process - the
+compiled binary when `FACTORY_BIN` is set - against a world with no mocks in
+the hot path: a bare Forgejo repo served over git smart HTTP, the Forgejo REST
+API faked in-process, real `git clone`/`push`/`merge`, and a fake `opencode`
+on `PATH` that edits, commits and pushes the checkout. It asserts the whole
+pipeline: issue picked, branch pushed, PR opened, council scored, squash
+merged, issue closed - and the escalation path to `ai-factory/needs-human`.
+
+## Build
+
+```sh
+bun run build     # bun build --compile --aot -> dist/factory
+```
+
+`dist/factory` is a standalone Bun 1.5 executable (AOT compiled): it runs on a
+machine without Bun installed. CI (`.github/workflows/ci.yml`) typechecks,
+runs the unit tests with coverage, builds the binary, and runs the e2e suite
+against that artifact.
+
