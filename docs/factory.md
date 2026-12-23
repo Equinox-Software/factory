@@ -21,9 +21,11 @@ so two runs never overlap). For the picked issue it repeats up to
 
 1. **Checkout** - clone or refresh the repo under `workdir` and create the
    issue branch from the default branch.
-2. **Implement** - one headless `opencode run` session gets the issue, the
-   host limits, the skills catalog and - from round two - the council's
-   feedback. It commits its work on the branch.
+2. **Implement** - one headless session of the configured agent CLI
+   (`opencode` by default, Claude Code, Codex or a custom command; see
+   [AI backends](ai-backends.md)) gets the issue, the host limits, the skills
+   catalog and - from round two - the council's feedback. It commits its work
+   on the branch.
 3. **Tests** - the factory runs the repo's configured test command itself. A
    failure is fed straight back to the agent, not to the council.
 4. **Pull request** - the branch is pushed and a PR is opened (or reused).
@@ -52,10 +54,11 @@ field except the token is plain JSON:
 | `workdir` | The workspace: where checkouts and the lock file live. |
 | `skillsDirs` | Directories scanned for agent skills. |
 | `homelab` | Optional: dev-server ports and quadlet service lists shown to the agent. |
-| `agent.model` | The `opencode` model that implements issues. |
+| `agent.model` | The model that implements issues (an OpenCode model by default). |
 | `agent.maxIterations`, `agent.timeoutMinutes` | Round cap and hard timeout per run. |
 | `agent.testCommands` | Per-repo command that must pass before the council sees the PR. |
 | `council.models`, `council.threshold`, `council.aggregate` | The reviewers and the merge bar. |
+| `ai` | Which CLI runs the agents, BYOK keys and local model servers - see [AI backends](ai-backends.md). |
 | `resources.minAvailableMb`, `minDiskFreeMb` | Refuse to start heavy work below these limits. |
 
 The token is read from the environment (`export FORGEJO_TOKEN=...`) and is
@@ -88,7 +91,7 @@ whether its token is set.
 ## Commands
 
 ```sh
-# check reachability, resources, skills, ports, providers and the council models
+# check reachability, resources, skills, ports, providers, AI backends and the council models
 bun run factory doctor --config factory.config.json
 
 # put issues into the queue (they get the "ai-factory" label)
