@@ -120,7 +120,12 @@ export interface SyncResult {
  */
 export async function syncToUpstream(runner: CommandRunner, input: SyncInput): Promise<SyncResult> {
   const { dir, baseBranch } = input;
-  const auth = githubAuth(input.githubToken);
+
+  const remote = await runner.run("git", ["remote", "get-url", "upstream"], { cwd: dir });
+  if (remote.exitCode !== 0) {
+    throw new Error(`no upstream remote in ${dir}: ${remote.stderr.slice(0, 300)}`);
+  }
+  const auth = githubAuth(remote.stdout.trim(), input.githubToken);
 
   await git(runner, dir, ["fetch", "origin"]);
   await git(runner, dir, ["fetch", "upstream"]);
@@ -154,9 +159,13 @@ function githubAuthHeader(token?: string): string[] {
   return ["-c", `http.extraHeader=Authorization: basic ${basic}`];
 }
 
-function githubAuth(token?: string): string[] {
+function githubAuth(remoteUrl: string, token?: string): string[] {
   if (!token) {
-    throw new Error("a GitHub token is needed to push the milestone sync (set github.tokenEnv)");
+    // Local/file remotes (a mirror on disk) need no credentials.
+    if (/^https?:/i.test(remoteUrl)) {
+      throw new Error(`a GitHub token is needed to push to ${remoteUrl} (set github.tokenEnv)`);
+    }
+    return [];
   }
   return githubAuthHeader(token);
 }
