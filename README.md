@@ -150,9 +150,9 @@ label + a comment with the last feedback).
   quadlet service list) and tells the agent the host rules: one heavy job at a
   time, bounded timeouts, `devserve` for dev servers, never another project's
   port, leave the quadlet services alone.
-- **Skills**: every skill in `~/.config/opencode/skills` is listed for the
-  agent by name and description, with the ones whose descriptions match the
-  issue ranked first and their `SKILL.md` paths given.
+- **Skills**: every skill under `skillsDirs` (OpenCode, Claude and agents
+  roots) is listed for the agent by name and description, with the ones whose
+  descriptions match the issue ranked first and their `SKILL.md` paths given.
 
 ## Config
 

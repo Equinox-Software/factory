@@ -19,7 +19,11 @@
     "done": "ai-factory/done"
   },
   "workdir": "~/factory-work",
-  "skillsDir": "~/.config/opencode/skills",
+  "skillsDirs": [
+    "~/.config/opencode/skills",
+    "~/.claude/skills",
+    "~/.agents/skills"
+  ],
   "homelab": {
     "dir": "~/homelab-quadlets",
     "portsFile": "scripts/dev-ports.tsv"

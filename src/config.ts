@@ -27,7 +27,8 @@ export interface FactoryConfig {
   };
   /** Where checkouts live. */
   workdir: string;
-  skillsDir: string;
+  /** Skill roots to read, in priority order (OpenCode, Claude, agents, ...). */
+  skillsDirs: string[];
   homelab: {
     dir: string;
     portsFile: string;
@@ -86,7 +87,7 @@ export function defaultConfig(): FactoryConfig {
       done: "ai-factory/done",
     },
     workdir: "~/factory-work",
-    skillsDir: "~/.config/opencode/skills",
+    skillsDirs: ["~/.config/opencode/skills"],
     homelab: {
       dir: "~/homelab-quadlets",
       portsFile: "scripts/dev-ports.tsv",
@@ -140,6 +141,15 @@ export function parseConfig(text: string): FactoryConfig {
   } catch (error) {
     throw new Error(`config is not valid JSON: ${(error as Error).message}`);
   }
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const record = raw as Record<string, unknown>;
+    // Backward compatibility: the old single `skillsDir` becomes a one-entry list.
+    if (record.skillsDir !== undefined && record.skillsDirs === undefined) {
+      record.skillsDirs = [record.skillsDir];
+    }
+    delete record.skillsDir;
+    if (typeof record.skillsDirs === "string") record.skillsDirs = [record.skillsDirs];
+  }
   const config = merge(defaultConfig(), raw);
   const errors = validateConfig(config);
   if (errors.length > 0) {
@@ -154,7 +164,7 @@ export function validateConfig(config: FactoryConfig): string[] {
   if (!config.forgejo.owner) errors.push("forgejo.owner is required");
   if (!config.github.owner) errors.push("github.owner is required");
   if (config.repos.length === 0) errors.push("repos must name at least one repository");
-  if (config.council.models.length === 0) errors.push("council.models must name at least one model");
+  if (!config.council.models || config.council.models.length === 0) errors.push("council.models must name at least one model");
   if (config.council.threshold < 1 || config.council.threshold > 10) {
     errors.push("council.threshold must be between 1 and 10");
   }

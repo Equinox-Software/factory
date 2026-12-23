@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { discoverSkills, parseSkillFrontmatter, rankSkills, skillsBlock, type Skill } from "../src/skills.ts";
+import { discoverSkills, discoverSkillsFrom, parseSkillFrontmatter, rankSkills, skillsBlock, type Skill } from "../src/skills.ts";
 
 function skillDir(skills: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "skills-"));
@@ -40,6 +40,37 @@ describe("skills", () => {
 
   test("a missing skills dir is an empty list", async () => {
     expect(await discoverSkills("/definitely/not/there")).toEqual([]);
+  });
+
+  test("nested skill folders are found (Claude's synced bucket)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "skills-"));
+    const nested = join(dir, "synced", "bucket-uuid", "pdf");
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(nested, "SKILL.md"), FRONT("pdf", "work with PDFs"));
+
+    const skills = await discoverSkills(dir);
+    expect(skills.map((s) => s.id)).toEqual(["pdf"]);
+    expect(skills[0].path).toBe(join(nested, "SKILL.md"));
+  });
+
+  test("symlinked skill folders are followed once", async () => {
+    const target = skillDir({ linked: FRONT("linked", "behind a symlink") });
+    const root = mkdtempSync(join(tmpdir(), "skills-"));
+    const { symlinkSync } = await import("node:fs");
+    symlinkSync(join(target, "linked"), join(root, "linked"));
+    symlinkSync(join(root, "linked"), join(root, "loop"));
+
+    const skills = await discoverSkills(root);
+    expect(skills.map((s) => s.id)).toEqual(["linked"]);
+  });
+
+  test("several roots are merged, deduplicated by id, earlier roots win", async () => {
+    const first = skillDir({ shared: FRONT("shared", "from opencode"), onlyFirst: FRONT("only-first", "a") });
+    const second = skillDir({ shared: FRONT("shared", "from claude"), onlySecond: FRONT("only-second", "b") });
+
+    const skills = await discoverSkillsFrom([first, second, "/definitely/not/there"]);
+    expect(skills.map((s) => s.id)).toEqual(["onlyFirst", "onlySecond", "shared"]);
+    expect(skills.find((s) => s.id === "shared")?.description).toBe("from opencode");
   });
 
   test("skills rank by word overlap with the task", () => {

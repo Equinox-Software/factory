@@ -1,5 +1,5 @@
-import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, readdir, realpath } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { expandHome } from "./util.ts";
 
 export interface Skill {
@@ -29,29 +29,69 @@ export function parseSkillFrontmatter(markdown: string): { name?: string; descri
   return fields;
 }
 
-/** Finds every `<dir>/<id>/SKILL.md`; broken symlinks are skipped. */
-export async function discoverSkills(dir: string): Promise<Skill[]> {
+/**
+ * Finds every `SKILL.md` under a directory (bounded depth, symlinks followed
+ * once), so flat skill folders and nested ones - like Claude's synced bucket -
+ * both work. A skill's id is its folder name; a missing dir yields nothing.
+ */
+export async function discoverSkills(dir: string, options: { maxDepth?: number } = {}): Promise<Skill[]> {
   const root = expandHome(dir);
-  let entries: string[];
-  try {
-    entries = await readdir(root);
-  } catch {
-    return [];
-  }
+  const maxDepth = options.maxDepth ?? 5;
   const skills: Skill[] = [];
-  for (const id of entries.sort()) {
-    const path = join(root, id, "SKILL.md");
-    let text: string;
+  const seenIds = new Set<string>();
+  const seenDirs = new Set<string>();
+
+  const visit = async (path: string, depth: number): Promise<void> => {
+    let real: string;
     try {
-      text = await Bun.file(path).text();
+      real = await realpath(path);
     } catch {
-      continue;
+      return;
     }
-    const front = parseSkillFrontmatter(text);
-    if (!front?.name) continue;
-    skills.push({ id, name: front.name, description: front.description ?? "", path });
-  }
+    if (seenDirs.has(real)) return; // symlink loop or repeated entry
+    seenDirs.add(real);
+
+    const skillFile = join(path, "SKILL.md");
+    try {
+      const text = await Bun.file(skillFile).text();
+      const front = parseSkillFrontmatter(text);
+      const id = basename(path);
+      if (front?.name && !seenIds.has(id)) {
+        seenIds.add(id);
+        skills.push({ id, name: front.name, description: front.description ?? "", path: skillFile });
+      }
+    } catch {
+      // not a skill root - keep walking
+    }
+
+    if (depth >= maxDepth) return;
+    let entries: string[];
+    try {
+      entries = await readdir(path);
+    } catch {
+      return;
+    }
+    for (const entry of entries.sort()) {
+      if (entry.startsWith(".") || entry === "node_modules") continue;
+      const child = join(path, entry);
+      const stat = await lstat(child).catch(() => null);
+      if (stat && (stat.isDirectory() || stat.isSymbolicLink())) await visit(child, depth + 1);
+    }
+  };
+
+  await visit(root, 0);
   return skills;
+}
+
+/** The union over several roots, deduplicated by skill id (earlier roots win). */
+export async function discoverSkillsFrom(dirs: string[]): Promise<Skill[]> {
+  const byId = new Map<string, Skill>();
+  for (const dir of dirs) {
+    for (const skill of await discoverSkills(dir)) {
+      if (!byId.has(skill.id)) byId.set(skill.id, skill);
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 const STOP_WORDS = new Set([
