@@ -118,6 +118,7 @@ async function main(): Promise<number> {
                 branch,
                 baseBranch: base,
                 token,
+                upstreamToken: process.env[config.github.tokenEnv],
               }),
             changelog: {
               exists: (cwd) => Bun.file(join(cwd, CHANGELOG)).exists(),

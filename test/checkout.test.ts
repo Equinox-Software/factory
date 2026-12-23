@@ -120,6 +120,29 @@ describe("prepareCheckout", () => {
     expect(checkouts.every((call) => call.args.every((arg) => !arg.includes("s3cret")))).toBe(true);
   });
 
+  test("the upstream fetch uses the GitHub token, never the Forgejo one", async () => {
+    const root = workdir();
+    const runner = new FakeRunner();
+
+    await prepareCheckout(runner, {
+      originUrl: "https://forge.test/nyx/demo.git",
+      upstreamUrl: "https://github.com/PXNX/demo.git",
+      workdir: root,
+      repoName: "demo",
+      branch: "b",
+      baseBranch: "main",
+      token: "forge-token",
+      upstreamToken: "github-token",
+    });
+
+    const upstreamFetch = runner.calls.find(
+      (call) => call.args.includes("fetch") && call.args.includes("upstream"),
+    );
+    const basic = Buffer.from("x-access-token:github-token").toString("base64");
+    expect(upstreamFetch?.args).toContain(`http.extraHeader=Authorization: basic ${basic}`);
+    expect(upstreamFetch?.args.join(" ")).not.toContain("forge-token");
+  });
+
   test("a failing git command is reported without the token", async () => {
     const root = workdir();
     const runner = new FakeRunner(() => ({ exitCode: 128, stdout: "", stderr: "denied" }));
