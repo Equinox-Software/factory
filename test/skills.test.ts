@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { defaultConfig } from "../src/config.ts";
 import { discoverSkills, discoverSkillsFrom, parseSkillFrontmatter, rankSkills, skillsBlock, type Skill } from "../src/skills.ts";
 
 function skillDir(skills: Record<string, string>): string {
@@ -62,6 +63,16 @@ describe("skills", () => {
 
     const skills = await discoverSkills(root);
     expect(skills.map((s) => s.id)).toEqual(["linked"]);
+  });
+
+  test("the repo's vendored catalog is complete and machine-independent", async () => {
+    const skills = await discoverSkillsFrom(defaultConfig().skillsDirs);
+    const ids = skills.map((skill) => skill.id);
+    expect(ids).toContain("pdf");
+    expect(ids).toContain("deslop-ui");
+    // Junk under Claude's .trash/.staging must never leak in.
+    expect(ids).not.toContain("artifact-emulator");
+    expect(skills.every((skill) => !skill.path.includes("/.replaced-"))).toBe(true);
   });
 
   test("several roots are merged, deduplicated by id, earlier roots win", async () => {

@@ -1,0 +1,243 @@
+#!/usr/bin/env bun
+/**
+ * ragnotes - a tiny local RAG over markdown notes, backed by Qdrant.
+ *
+ * Usage:
+ *   ragnotes index <path...> [--collection NAME]   # rebuild the index from files/dirs
+ *   ragnotes query "<text>" [--limit N] [--collection NAME]
+ *   ragnotes status [--collection NAME]
+ *   ragnotes drop [--collection NAME]
+ *
+ * No embedding model is needed: text is indexed as sparse BM25-style vectors
+ * (hashed tokens, IDF-weighted), which Qdrant stores and searches natively.
+ *
+ * Env:
+ *   QDRANT_URL      default http://100.116.152.38:6333
+ *   RAG_COLLECTION  default research-notes
+ */
+
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { extname, join, resolve } from 'node:path';
+
+const QDRANT = process.env.QDRANT_URL ?? 'http://100.116.152.38:6333';
+const STATE_DIR = join(homedir(), '.local/share/ragnotes');
+const VECTOR_NAME = 'text';
+const CHUNK_SIZE = 1200;
+
+// ---------------------------------------------------------------------------
+// args
+// ---------------------------------------------------------------------------
+
+function parseArgs(argv: string[]) {
+	const positional: string[] = [];
+	const flags: Record<string, string | boolean> = {};
+	for (let i = 0; i < argv.length; i++) {
+		const a = argv[i];
+		if (a.startsWith('--')) {
+			const key = a.slice(2);
+			const next = argv[i + 1];
+			if (next !== undefined && !next.startsWith('--')) {
+				flags[key] = next;
+				i++;
+			} else flags[key] = true;
+		} else positional.push(a);
+	}
+	return { positional, flags };
+}
+
+const [cmd, ...rest] = process.argv.slice(2);
+const { positional, flags } = parseArgs(rest);
+const COLLECTION = typeof flags.collection === 'string' ? flags.collection : (process.env.RAG_COLLECTION ?? 'research-notes');
+const stateFile = join(STATE_DIR, `${COLLECTION}.json`);
+
+interface RagState {
+	collection: string;
+	n: number;
+	df: Record<string, number>;
+	indexedAt: string;
+	files: string[];
+}
+
+// ---------------------------------------------------------------------------
+// qdrant REST
+// ---------------------------------------------------------------------------
+
+async function qdrant(path: string, init: RequestInit = {}): Promise<any> {
+	const res = await fetch(`${QDRANT}${path}`, {
+		...init,
+		headers: { 'content-type': 'application/json', ...(init.headers ?? {}) },
+		signal: AbortSignal.timeout(60_000)
+	});
+	const body = await res.text();
+	if (!res.ok) throw new Error(`Qdrant ${init.method ?? 'GET'} ${path} -> ${res.status}: ${body.slice(0, 300)}`);
+	return body ? JSON.parse(body) : {};
+}
+
+// ---------------------------------------------------------------------------
+// text processing
+// ---------------------------------------------------------------------------
+
+/** FNV-1a 32-bit - stable token -> sparse index mapping. */
+function fnv(str: string): number {
+	let h = 0x811c9dc5;
+	for (let i = 0; i < str.length; i++) {
+		h ^= str.charCodeAt(i);
+		h = Math.imul(h, 0x01000193) >>> 0;
+	}
+	return h >>> 0;
+}
+
+function tokenize(text: string): string[] {
+	return text
+		.toLowerCase()
+		.split(/[^\p{L}\p{N}]+/u)
+		.filter((t) => t.length >= 2);
+}
+
+function chunkText(text: string): string[] {
+	const paras = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+	const chunks: string[] = [];
+	let current = '';
+	for (const p of paras) {
+		if (current && current.length + p.length + 2 > CHUNK_SIZE) {
+			chunks.push(current);
+			current = '';
+		}
+		if (p.length > CHUNK_SIZE) {
+			for (let i = 0; i < p.length; i += CHUNK_SIZE) chunks.push(p.slice(i, i + CHUNK_SIZE));
+		} else {
+			current = current ? `${current}\n\n${p}` : p;
+		}
+	}
+	if (current) chunks.push(current);
+	return chunks.length ? chunks : [text];
+}
+
+const idf = (df: number, n: number) => Math.log(1 + (n - df + 0.5) / (df + 0.5));
+
+function sparseVector(tokens: string[], idfOf: (t: string) => number) {
+	const tf = new Map<number, number>();
+	for (const t of tokens) {
+		const h = fnv(t);
+		tf.set(h, (tf.get(h) ?? 0) + (idfOf(t) || 1));
+	}
+	const indices = [...tf.keys()];
+	const values = indices.map((i) => tf.get(i)!);
+	const order = indices.map((_, k) => k).sort((a, b) => indices[a] - indices[b]);
+	return { indices: order.map((k) => indices[k]), values: order.map((k) => +values[k].toFixed(4)) };
+}
+
+function pointId(key: string): string {
+	const h = createHash('sha256').update(key).digest('hex');
+	return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+}
+
+// ---------------------------------------------------------------------------
+// commands
+// ---------------------------------------------------------------------------
+
+function walk(path: string, out: string[]) {
+	const st = statSync(path);
+	if (st.isDirectory()) {
+		for (const name of readdirSync(path)) {
+			if (name === 'node_modules' || name === '.git' || name.startsWith('.')) continue;
+			walk(join(path, name), out);
+		}
+	} else if (['.md', '.txt', '.markdown'].includes(extname(path).toLowerCase())) {
+		out.push(resolve(path));
+	}
+}
+
+function loadState(): RagState {
+	if (!existsSync(stateFile)) throw new Error(`No index state for "${COLLECTION}" - run: ragnotes index <path...>`);
+	return JSON.parse(readFileSync(stateFile, 'utf8'));
+}
+
+async function index(paths: string[]) {
+	const files: string[] = [];
+	for (const p of paths) walk(p, files);
+	const docs = files.map((f) => ({ file: f, text: readFileSync(f, 'utf8') }));
+	const chunks: Array<{ file: string; i: number; text: string; tokens: string[] }> = [];
+	for (const d of docs) {
+		chunkText(d.text).forEach((text, i) => chunks.push({ file: d.file, i, text, tokens: tokenize(text) }));
+	}
+	const n = chunks.length;
+	const df = new Map<string, number>();
+	for (const c of chunks) for (const t of new Set(c.tokens)) df.set(t, (df.get(t) ?? 0) + 1);
+
+	// rebuild the collection from scratch - deterministic and avoids stale points
+	await qdrant(`/collections/${COLLECTION}`, { method: 'DELETE' }).catch(() => {});
+	await qdrant(`/collections/${COLLECTION}`, {
+		method: 'PUT',
+		body: JSON.stringify({ vectors: {}, sparse_vectors: { [VECTOR_NAME]: {} } })
+	});
+
+	const points = chunks.map((c) => ({
+		id: pointId(`${c.file}:${c.i}`),
+		vector: { [VECTOR_NAME]: sparseVector(c.tokens, (t) => idf(df.get(t) ?? 1, n)) },
+		payload: { file: c.file, chunk: c.i, text: c.text }
+	}));
+	for (let i = 0; i < points.length; i += 64) {
+		await qdrant(`/collections/${COLLECTION}/points?wait=true`, {
+			method: 'PUT',
+			body: JSON.stringify({ points: points.slice(i, i + 64) })
+		});
+	}
+
+	mkdirSync(STATE_DIR, { recursive: true });
+	const state: RagState = { collection: COLLECTION, n, df: Object.fromEntries(df), indexedAt: new Date().toISOString(), files };
+	writeFileSync(stateFile, JSON.stringify(state, null, 1));
+	console.log(`Indexed ${n} chunks from ${files.length} files into "${COLLECTION}" (${QDRANT}).`);
+}
+
+async function query(text: string, limit: number) {
+	const state = loadState();
+	const tokens = tokenize(text);
+	const vector = sparseVector(tokens, (t) => (state.df[t] ? idf(state.df[t], state.n) : Math.log(1 + state.n)));
+	const res = await qdrant(`/collections/${COLLECTION}/points/query`, {
+		method: 'POST',
+		body: JSON.stringify({ query: vector, using: VECTOR_NAME, limit, with_payload: true })
+	});
+	const points = res.result?.points ?? [];
+	if (!points.length) {
+		console.log('No matches.');
+		return;
+	}
+	for (const p of points) {
+		const snippet = String(p.payload?.text ?? '').replace(/\s+/g, ' ').slice(0, 240);
+		console.log(`\n[${p.score.toFixed(3)}] ${p.payload?.file} #${p.payload?.chunk}`);
+		console.log(`  ${snippet}`);
+	}
+}
+
+async function status() {
+	const res = await qdrant(`/collections/${COLLECTION}`).catch(() => null);
+	const state = existsSync(stateFile) ? loadState() : null;
+	console.log(`Qdrant:     ${QDRANT}`);
+	console.log(`Collection: ${COLLECTION}`);
+	console.log(`Points:     ${res?.result?.points_count ?? 'collection missing'}`);
+	if (state) console.log(`State:      ${state.n} chunks, ${state.files.length} files, indexed ${state.indexedAt}`);
+}
+
+switch (cmd) {
+	case 'index':
+		if (!positional.length) throw new Error('usage: ragnotes index <path...>');
+		await index(positional);
+		break;
+	case 'query':
+		await query(positional.join(' '), Number(flags.limit ?? 6));
+		break;
+	case 'status':
+		await status();
+		break;
+	case 'drop':
+		await qdrant(`/collections/${COLLECTION}`, { method: 'DELETE' }).catch(() => {});
+		if (existsSync(stateFile)) writeFileSync(stateFile, '');
+		console.log(`Dropped "${COLLECTION}".`);
+		break;
+	default:
+		console.log(`usage: ragnotes <index|query|status|drop> ...`);
+		process.exit(1);
+}
