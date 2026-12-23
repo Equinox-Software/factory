@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -22,8 +25,8 @@ jobs:
       - run: bun run typecheck
       - run: bun test test/*.test.ts --coverage
 
-  build:
-    name: Build the factory binary
+  e2e:
+    name: Build and E2E against the compiled binary
     needs: check
     runs-on: ubuntu-latest
     steps:
@@ -33,25 +36,4 @@ jobs:
           bun-version: 1.5.x
       - run: bun install --frozen-lockfile
       - run: bun run build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: factory-bin
-          path: dist/factory
-          if-no-files-found: error
-
-  e2e:
-    name: E2E against the compiled binary
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.5.x
-      - run: bun install --frozen-lockfile
-      - uses: actions/download-artifact@v4
-        with:
-          name: factory-bin
-          path: dist
-      - run: chmod +x dist/factory
       - run: bun run e2e

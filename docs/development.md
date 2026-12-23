@@ -25,6 +25,12 @@ a fake Forgejo, agent, council and resource snapshot drive the full loop
 On a small machine run the heavy jobs one at a time - `bun test` and a
 `svelte-check`-style type check do not share workers.
 
+## CI
+
+`.github/workflows/ci.yml` runs two jobs: `check` (typecheck and unit tests
+with coverage) and `e2e` (compiles `dist/factory` with `bun run build`, then
+runs the end-to-end suite against it).
+
 ## The board MCP
 
 `mcp/factory-board.ts` is a small MCP server backed by Qdrant that lets several
