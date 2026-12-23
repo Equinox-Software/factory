@@ -141,6 +141,22 @@ proxy (LiteLLM, claude-code-router, ...):
 }
 ```
 
+### Every agent turn as a T3 Code thread
+
+When a T3 Code server runs on the same host, `bin/t3-agent.sh` submits each
+implementer and council turn as a T3 thread and prints its reply back as the
+CLI output - the whole factory becomes watchable in the T3 UI:
+
+```json
+"ai": {
+  "cli": "custom",
+  "command": ["/path/to/software-factory/bin/t3-agent.sh", "{model}", "{prompt}"]
+}
+```
+
+`{model}` is a T3 model slug (`provider/model`, e.g. `opencode/subq-savant-1.4-free`).
+The thread opens in the factory's checkout, so the agent works on the same tree.
+
 ## Things to keep in mind
 
 - The implementer must be able to edit files and run commands in the checkout;
