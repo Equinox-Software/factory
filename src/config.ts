@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { expandHome } from "./util.ts";
 
 /** Everything the factory needs to know, loaded from one JSON file. */
@@ -27,7 +28,7 @@ export interface FactoryConfig {
   };
   /** Where checkouts live. */
   workdir: string;
-  /** Skill roots to read, in priority order (OpenCode, Claude, agents, ...). */
+  /** Skill roots to read, in priority order. The default is the vendored catalog in this repo. */
   skillsDirs: string[];
   homelab: {
     dir: string;
@@ -87,7 +88,9 @@ export function defaultConfig(): FactoryConfig {
       done: "ai-factory/done",
     },
     workdir: "~/factory-work",
-    skillsDirs: ["~/.config/opencode/skills"],
+    // Vendored in the repo (skills/), so every machine and run sees the same
+    // skill set; .opencode/skills holds this project's own OpenCode skills.
+    skillsDirs: [join(import.meta.dir, "../skills"), join(import.meta.dir, "../.opencode/skills")],
     homelab: {
       dir: "~/homelab-quadlets",
       portsFile: "scripts/dev-ports.tsv",

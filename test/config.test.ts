@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { defaultConfig, forgejoToken, originUrl, parseConfig, upstreamUrl, validateConfig } from "../src/config.ts";
 
 describe("config", () => {
@@ -32,6 +33,16 @@ describe("config", () => {
       JSON.stringify({ repos: ["a", "b"], council: { models: ["x/one"] } }),
     );
     expect(config.council.models).toEqual(["x/one"]);
+  });
+
+  test("the default skill roots are vendored in the repo, not on the machine", () => {
+    const repoRoot = join(import.meta.dir, "..");
+    const dirs = defaultConfig().skillsDirs;
+    expect(dirs.length).toBeGreaterThan(0);
+    for (const dir of dirs) {
+      expect(dir.startsWith("~")).toBe(false);
+      expect(dir.startsWith(repoRoot)).toBe(true);
+    }
   });
 
   test("invalid json is reported", () => {
