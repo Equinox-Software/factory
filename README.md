@@ -69,6 +69,21 @@ prompt. Configure it under `board` in `factory.config.json` (omit it or set it
 to `null` to turn coordination off); `bun run factory doctor` checks that
 Qdrant answers.
 
+### Board MCP
+
+`mcp/factory-board.ts` exposes the same board as MCP tools over stdio -
+`board_post`, `board_assign`, `board_inbox`, `board_list`, `board_search`,
+`board_release`, `board_status` - so any MCP-capable agent (Claude or OpenCode
+models alike) can coordinate through one board. Register it where your agent's
+MCP servers live:
+
+```json
+{ "mcp": { "factory-board": { "type": "local", "command": ["bun", "/path/to/software-factory/mcp/factory-board.ts"] } } }
+```
+
+It reads the same `BOARD_QDRANT_URL` / `BOARD_COLLECTION` / `BOARD_AGENT` env
+vars as the `board` CLI.
+
 ## Git topology: origin is Forgejo, upstream is GitHub
 
 Every checkout has two remotes:

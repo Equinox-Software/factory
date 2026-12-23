@@ -10,5 +10,5 @@
     "types": ["bun-types"],
     "lib": ["ESNext"]
   },
-  "include": ["src", "bin", "test"]
+  "include": ["src", "bin", "test", "mcp"]
 }
