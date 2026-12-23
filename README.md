@@ -135,6 +135,9 @@ bun run factory run --config factory.config.json --repo example-app --issue 42
 
 # repeat forever with one run at a time
 while bun run factory run --config factory.config.json; do sleep 60; done
+
+# clone a project into the workspace (workdir) from a URL
+bun run factory clone https://bitbucket.org/acme/my-app.git
 ```
 
 Exit code 1 means the run escalated to a human (`ai-factory/needs-human`
@@ -159,8 +162,9 @@ label + a comment with the last feedback).
 
 ## Config
 
-See `factory.config.example.json`. The token is only ever named by
-`forgejo.tokenEnv`; everything else lives in the JSON.
+See `factory.config.example.json`. Tokens are only ever named by a
+`tokenEnv` field (Forgejo, GitHub, or any entry under `providers` for hosts
+like Bitbucket or GitLab); everything else lives in the JSON.
 
 ## Documentation
 

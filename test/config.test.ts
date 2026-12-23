@@ -122,4 +122,26 @@ describe("config", () => {
     const config = parseConfig(JSON.stringify({ repos: ["a"], forgejo: { url: "https://forge.test/" } }));
     expect(originUrl(config, { owner: "o", name: "r" })).toBe("https://forge.test/o/r.git");
   });
+
+  test("extra providers fill their optional fields", () => {
+    const config = parseConfig(
+      JSON.stringify({ repos: ["a"], providers: { bitbucket: { url: "https://bitbucket.org", owner: "acme" } } }),
+    );
+    expect(config.providers.bitbucket).toEqual({
+      kind: "generic",
+      url: "https://bitbucket.org",
+      owner: "acme",
+      tokenEnv: "",
+      user: "",
+    });
+  });
+
+  test("providers are optional but validated", () => {
+    expect(parseConfig(JSON.stringify({ repos: ["a"] })).providers).toEqual({});
+    const config = defaultConfig();
+    config.providers = { bad: { kind: "nope" as never, url: "ftp://host", owner: "", tokenEnv: "", user: "" } };
+    const errors = validateConfig(config).join("\n");
+    expect(errors).toContain("providers.bad.kind");
+    expect(errors).toContain("providers.bad.url");
+  });
 });

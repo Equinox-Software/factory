@@ -24,6 +24,8 @@ export interface FactoryResult {
 export interface World {
   root: string;
   server: FakeForgejoServer;
+  /** Base URL of the fake Forgejo (git over HTTP + REST). */
+  serverUrl: string;
   configPath: string;
   env: Record<string, string>;
   /** Runs the factory CLI (bin or source) in the world. */
@@ -143,6 +145,7 @@ export async function setupWorld(): Promise<World> {
   return {
     root,
     server,
+    serverUrl: url,
     configPath,
     env,
     factory,

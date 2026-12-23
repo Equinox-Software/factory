@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepareCheckout, syncToUpstream } from "../src/checkout.ts";
+import { cloneProject, prepareCheckout, syncToUpstream } from "../src/checkout.ts";
 import { FakeRunner } from "./fakes.ts";
 
 function workdir(): string {
@@ -207,5 +207,57 @@ describe("syncToUpstream", () => {
     await expect(
       syncToUpstream(runner, { dir: "/work/demo", baseBranch: "main", githubToken: "gh" }),
     ).rejects.toThrow(/CONFLICT/);
+  });
+});
+
+describe("cloneProject", () => {
+  test("clones into the workspace with the provider auth", async () => {
+    const root = workdir();
+    const runner = new FakeRunner();
+
+    const result = await cloneProject(runner, {
+      url: "https://github.com/acme/demo.git",
+      workdir: root,
+      name: "demo",
+      auth: ["-c", "http.extraHeader=Authorization: token t"],
+    });
+
+    expect(result).toEqual({ dir: join(root, "demo"), reused: false });
+    expect(runner.calls).toHaveLength(1);
+    expect(runner.calls[0].args).toEqual([
+      "-c",
+      "http.extraHeader=Authorization: token t",
+      "clone",
+      "https://github.com/acme/demo.git",
+      "demo",
+    ]);
+    expect(runner.calls[0].cwd).toBe(root);
+  });
+
+  test("an existing checkout with the same origin is fetched, not cloned again", async () => {
+    const root = workdir();
+    existingCheckout(root, "demo");
+    const runner = new FakeRunner((cmd, args) =>
+      args[0] === "remote" && args[1] === "get-url"
+        ? { exitCode: 0, stdout: "https://github.com/acme/demo.git\n", stderr: "" }
+        : { exitCode: 0, stdout: "", stderr: "" },
+    );
+
+    const result = await cloneProject(runner, { url: "https://github.com/acme/demo", workdir: root, name: "demo" });
+
+    expect(result.reused).toBe(true);
+    expect(commands(runner)).toEqual(["remote get-url origin", "fetch origin --prune"]);
+  });
+
+  test("a different origin is refused instead of overwritten", async () => {
+    const root = workdir();
+    existingCheckout(root, "demo");
+    const runner = new FakeRunner(() => ({ exitCode: 0, stdout: "https://elsewhere.test/x/demo.git\n", stderr: "" }));
+
+    await expect(cloneProject(runner, { url: "https://github.com/acme/demo.git", workdir: root, name: "demo" })).rejects.toThrow(
+      /already exists with origin/,
+    );
+    expect(commands(runner).some((command) => command.startsWith("clone"))).toBe(false);
+    expect(commands(runner).some((command) => command.startsWith("fetch"))).toBe(false);
   });
 });

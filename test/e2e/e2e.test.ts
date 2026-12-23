@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { setupWorld } from "./harness.ts";
 
 // FACTORY_BIN points at the compiled binary in CI; locally the source
@@ -31,6 +32,27 @@ describe("factory CLI end to end", () => {
       // A second run finds nothing left to do.
       const second = await world.factory(["run", "--config", world.configPath]);
       expect(second.result).toMatchObject({ status: "idle" });
+    } finally {
+      world.stop();
+    }
+  }, 60_000);
+
+  test("clones a project by URL into the workspace", async () => {
+    const world = await setupWorld();
+    try {
+      const into = join(world.root, "cloned");
+      const url = `${world.serverUrl}/e2e/demo.git`;
+
+      const first = await world.factory(["clone", url, "--config", world.configPath, "--into", into]);
+      expect(first.code).toBe(0);
+      expect(first.stdout.trim()).toBe(join(into, "demo"));
+      expect(first.stderr).toContain("via forgejo");
+      expect(await Bun.file(join(into, "demo", "README.md")).text()).toContain("e2e project");
+
+      // The same URL again updates the checkout instead of cloning twice.
+      const second = await world.factory(["clone", url, "--config", world.configPath, "--into", into]);
+      expect(second.code).toBe(0);
+      expect(second.stderr).toContain("updated");
     } finally {
       world.stop();
     }

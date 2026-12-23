@@ -2,6 +2,23 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { expandHome } from "./util.ts";
 
+export const PROVIDER_KINDS = ["forgejo", "gitea", "github", "bitbucket", "gitlab", "generic"] as const;
+export type ProviderKind = (typeof PROVIDER_KINDS)[number];
+
+/** A git host the factory can clone from or push to. */
+export interface GitProvider {
+  /** Host family - decides how a token is sent to git. */
+  kind: ProviderKind;
+  /** Base URL of the host, e.g. https://github.com */
+  url: string;
+  /** Default owner/namespace for repository URLs. */
+  owner: string;
+  /** Env var holding the token (never the token itself). Empty: anonymous. */
+  tokenEnv: string;
+  /** Username for basic auth (Bitbucket app passwords, self-hosted forges). */
+  user: string;
+}
+
 /** Everything the factory needs to know, loaded from one JSON file. */
 export interface FactoryConfig {
   forgejo: {
@@ -26,8 +43,13 @@ export interface FactoryConfig {
     needsHuman: string;
     done: string;
   };
-  /** Where checkouts live. */
+  /** Where checkouts live - the workspace. */
   workdir: string;
+  /**
+   * Extra git hosts for cloning and pushing, on top of the forgejo and github
+   * roles above. A key named "forgejo" or "github" overrides that role.
+   */
+  providers: Record<string, GitProvider>;
   /** Skill roots to read, in priority order. The default is the vendored catalog in this repo. */
   skillsDirs: string[];
   homelab: {
@@ -88,6 +110,7 @@ export function defaultConfig(): FactoryConfig {
       done: "ai-factory/done",
     },
     workdir: "~/factory-work",
+    providers: {},
     // Vendored in the repo (skills/), so every machine and run sees the same
     // skill set; .opencode/skills holds this project's own OpenCode skills.
     skillsDirs: [join(import.meta.dir, "../skills"), join(import.meta.dir, "../.opencode/skills")],
@@ -154,6 +177,19 @@ export function parseConfig(text: string): FactoryConfig {
     if (typeof record.skillsDirs === "string") record.skillsDirs = [record.skillsDirs];
   }
   const config = merge(defaultConfig(), raw);
+  // Provider entries fill their optional fields; the kind defaults to
+  // "generic" (an https host that takes basic auth).
+  for (const [name, provider] of Object.entries(config.providers ?? {})) {
+    if (provider === null || typeof provider !== "object" || Array.isArray(provider)) continue;
+    const entry = provider as Partial<GitProvider>;
+    config.providers[name] = {
+      kind: entry.kind ?? "generic",
+      url: entry.url ?? "",
+      owner: entry.owner ?? "",
+      tokenEnv: entry.tokenEnv ?? "",
+      user: entry.user ?? "",
+    };
+  }
   const errors = validateConfig(config);
   if (errors.length > 0) {
     throw new Error(`invalid config:\n  - ${errors.join("\n  - ")}`);
@@ -166,6 +202,19 @@ export function validateConfig(config: FactoryConfig): string[] {
   if (!config.forgejo.url.startsWith("http")) errors.push("forgejo.url must be an http(s) URL");
   if (!config.forgejo.owner) errors.push("forgejo.owner is required");
   if (!config.github.owner) errors.push("github.owner is required");
+  for (const [name, provider] of Object.entries(config.providers as Record<string, unknown>)) {
+    if (provider === null || typeof provider !== "object" || Array.isArray(provider)) {
+      errors.push(`providers.${name} must be an object`);
+      continue;
+    }
+    const entry = provider as Partial<GitProvider>;
+    if (!PROVIDER_KINDS.includes(entry.kind as ProviderKind)) {
+      errors.push(`providers.${name}.kind must be one of ${PROVIDER_KINDS.join(", ")}`);
+    }
+    if (typeof entry.url !== "string" || !entry.url.startsWith("http")) {
+      errors.push(`providers.${name}.url must be an http(s) URL`);
+    }
+  }
   if (config.repos.length === 0) errors.push("repos must name at least one repository");
   if (!config.council.models || config.council.models.length === 0) errors.push("council.models must name at least one model");
   if (config.council.threshold < 1 || config.council.threshold > 10) {
