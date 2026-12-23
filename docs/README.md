@@ -10,6 +10,7 @@ these pages explain how the pieces fit together.
 | Page | What it covers |
 | --- | --- |
 | [The factory](factory.md) | The run loop, configuration, commands, labels, milestones, git topology and the changelog rule. |
+| [Setup](setup.md) | The Forgejo identities and accounts, tokens, the writable factory clones and a factory run. |
 | [SpannerCG](spannercg.md) | The optional code-intelligence index: what it gives the agent, how to set it up and which commands to use. |
 | [Development](development.md) | Running the tests, the type check and the e2e suite. |
 
