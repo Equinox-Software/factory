@@ -162,6 +162,11 @@ label + a comment with the last feedback).
 See `factory.config.example.json`. The token is only ever named by
 `forgejo.tokenEnv`; everything else lives in the JSON.
 
+## Documentation
+
+Longer-form documentation lives in [`docs/`](docs/README.md): the factory
+internals, SpannerCG code intelligence and development.
+
 ## Tests
 
 ```sh

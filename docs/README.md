@@ -1,0 +1,16 @@
+# Software factory documentation
+
+The software factory turns labelled Forgejo issues into reviewed, tested pull
+requests: an agent implements an issue on a branch, the repo's tests gate it,
+and a council of three LLMs scores the diff before anything is merged.
+
+This directory is the long-form documentation. The README is the quick start;
+these pages explain how the pieces fit together.
+
+| Page | What it covers |
+| --- | --- |
+| [The factory](factory.md) | The run loop, configuration, commands, labels, milestones, git topology and the changelog rule. |
+| [SpannerCG](spannercg.md) | The optional code-intelligence index: what it gives the agent, how to set it up and which commands to use. |
+| [Development](development.md) | Running the tests, the type check and the e2e suite. |
+
+All pages are plain Markdown, so they read fine on GitHub or in an editor.
