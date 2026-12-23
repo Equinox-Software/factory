@@ -12,7 +12,7 @@ import { forgejoToken, loadConfigFile, originUrl, upstreamUrl } from "../src/con
 import { Board, QdrantStore } from "../src/board.ts";
 import { HttpForgejo } from "../src/forgejo.ts";
 import { opencodeAgent, opencodeLlm, ProcessRunner } from "../src/llm.ts";
-import { discoverSkills } from "../src/skills.ts";
+import { discoverSkillsFrom } from "../src/skills.ts";
 import { loadHomelab } from "../src/homelab.ts";
 import { prepareCheckout, syncToUpstream } from "../src/checkout.ts";
 import { checkChangelog, CHANGELOG } from "../src/changelog.ts";
@@ -67,7 +67,7 @@ async function main(): Promise<number> {
       await mkdir(workdir, { recursive: true });
       const release = await acquireLock(join(workdir, ".factory.lock"));
       try {
-        const skills = await discoverSkills(config.skillsDir);
+        const skills = await discoverSkillsFrom(config.skillsDirs);
         const homelab = config.homelab
           ? await loadHomelab(config.homelab.dir, config.homelab.portsFile)
           : null;
@@ -145,7 +145,7 @@ async function main(): Promise<number> {
     case "doctor": {
       const snapshot = await readResources();
       console.log("resources:", snapshot, assessCapacity(snapshot, config.resources));
-      const skills = await discoverSkills(config.skillsDir);
+      const skills = await discoverSkillsFrom(config.skillsDirs);
       console.log(`skills (${skills.length}):`, skills.map((skill) => skill.name).join(", "));
       if (config.homelab) {
         const homelab = await loadHomelab(config.homelab.dir, config.homelab.portsFile);
