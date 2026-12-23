@@ -11,7 +11,9 @@ these pages explain how the pieces fit together.
 | --- | --- |
 | [The factory](factory.md) | The run loop, configuration, commands, labels, milestones, git topology and the changelog rule. |
 | [Setup](setup.md) | The Forgejo identities and accounts, tokens, the writable factory clones and a factory run. |
+| [AI backends](ai-backends.md) | Choosing the agent CLI (OpenCode, Claude Code, Codex, custom), bringing your own API keys and running local models. |
 | [SpannerCG](spannercg.md) | The optional code-intelligence index: what it gives the agent, how to set it up and which commands to use. |
 | [Development](development.md) | Running the tests, the type check and the e2e suite. |
+| [Changelog](changelog.md) | User-visible changes, newest first. |
 
 All pages are plain Markdown, so they read fine on GitHub or in an editor.

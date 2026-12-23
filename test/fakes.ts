@@ -1,7 +1,7 @@
 import type { Issue, PullRequest, RepoInfo, RepoRef } from "../src/types.ts";
 import type { ForgejoApi } from "../src/forgejo.ts";
 import type { CommandResult } from "../src/types.ts";
-import type { CommandRunner } from "../src/llm.ts";
+import type { CommandOptions, CommandRunner } from "../src/llm.ts";
 import type { Llm } from "../src/llm.ts";
 import type { BoardFilter, BoardPoint, BoardStore } from "../src/board.ts";
 
@@ -110,7 +110,7 @@ function issueNumber(n: number): string {
 
 /** Records commands and answers them by a handler. */
 export class FakeRunner implements CommandRunner {
-  calls: Array<{ cmd: string; args: string[]; cwd?: string; timeoutMs?: number }> = [];
+  calls: Array<{ cmd: string; args: string[]; cwd?: string; timeoutMs?: number; env?: Record<string, string> }> = [];
 
   constructor(
     private readonly handler: (cmd: string, args: string[], cwd?: string) => CommandResult | Promise<CommandResult> = () => ({
@@ -120,8 +120,14 @@ export class FakeRunner implements CommandRunner {
     }),
   ) {}
 
-  async run(cmd: string, args: string[], opts: { cwd?: string; timeoutMs?: number } = {}): Promise<CommandResult> {
-    this.calls.push({ cmd, args, cwd: opts.cwd, timeoutMs: opts.timeoutMs });
+  async run(cmd: string, args: string[], opts: CommandOptions = {}): Promise<CommandResult> {
+    this.calls.push({
+      cmd,
+      args,
+      cwd: opts.cwd,
+      timeoutMs: opts.timeoutMs,
+      ...(opts.env ? { env: opts.env } : {}),
+    });
     return this.handler(cmd, args, opts.cwd);
   }
 }

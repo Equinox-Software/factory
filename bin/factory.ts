@@ -13,7 +13,8 @@ import { defaultConfig, forgejoToken, loadConfigFile, originUrl, upstreamUrl } f
 import { configuredProviders, gitAuthArgs, parseRepoUrl, providerForUrl, providerHost, providerToken } from "../src/providers.ts";
 import { Board, QdrantStore } from "../src/board.ts";
 import { HttpForgejo } from "../src/forgejo.ts";
-import { opencodeAgent, opencodeLlm, ProcessRunner } from "../src/llm.ts";
+import { cliAgent, cliLlm, ProcessRunner } from "../src/llm.ts";
+import { aiSettings, describeAi } from "../src/ai-backends.ts";
 import { discoverSkillsFrom } from "../src/skills.ts";
 import { loadHomelab } from "../src/homelab.ts";
 import { cloneProject, prepareCheckout, syncToUpstream } from "../src/checkout.ts";
@@ -83,6 +84,10 @@ async function main(): Promise<number> {
       await mkdir(workdir, { recursive: true });
       const release = await acquireLock(join(workdir, ".factory.lock"));
       try {
+        const ai = aiSettings(config);
+        log(
+          `ai: implementer=${ai.implementer.cli} [${ai.implementer.models.join(", ")}] council=${ai.reviewers.cli} [${ai.reviewers.models.join(", ")}]`,
+        );
         const skills = await discoverSkillsFrom(config.skillsDirs);
         const homelab = config.homelab
           ? await loadHomelab(config.homelab.dir, config.homelab.portsFile)
@@ -98,8 +103,15 @@ async function main(): Promise<number> {
           {
             config,
             forgejo,
-            agent: opencodeAgent(config.agent.model, runner, config.agent.timeoutMinutes * 60_000),
-            council: config.council.models.map((model) => opencodeLlm(model, runner)),
+            agent: cliAgent(
+              ai.implementer,
+              ai.implementer.models[0],
+              runner,
+              (ai.implementer.timeoutMinutes ?? config.agent.timeoutMinutes) * 60_000,
+            ),
+            council: ai.reviewers.models.map((model) =>
+              cliLlm(ai.reviewers, model, runner, (ai.reviewers.timeoutMinutes ?? 15) * 60_000),
+            ),
             resources: readResources,
             runTests: async (repoName: string, cwd: string) => {
               const testCommand = config.agent.testCommands[repoName];
@@ -213,6 +225,17 @@ async function main(): Promise<number> {
         console.log(`homelab: ${homelab.ports.length} dev ports, ${homelab.services.length} quadlet services`);
       }
       console.log("council models:", config.council.models.join(", "));
+      try {
+        const ai = aiSettings(config);
+        console.log("ai backends:");
+        for (const line of describeAi(ai)) console.log(`  ${line}`);
+        for (const role of [ai.implementer, ai.reviewers]) {
+          const binary = role.cli === "custom" ? role.command?.[0] : role.cli;
+          if (binary && !Bun.which(binary)) console.log(`  warning: ${binary} is not on PATH`);
+        }
+      } catch (error) {
+        console.log(`ai: ${(error as Error).message}`);
+      }
       if (config.board) {
         try {
           const board = new Board({

@@ -19,15 +19,18 @@ seed issues ──► pick a random ready issue ──► branch from main ─�
 
 ## What runs
 
-- **Implementer**: one headless `opencode run` session per round in the repo
-  checkout, with the issue, the host limits, the skills catalog and (from round
-  2) the council's feedback in the prompt.
+- **Implementer**: one headless session per round in the repo checkout with the
+  configured agent CLI - `opencode` by default, or Claude Code, Codex or a
+  custom command (see [AI backends](docs/ai-backends.md)) - with the issue, the
+  host limits, the skills catalog and (from round 2) the council's feedback in
+  the prompt.
 - **Tests**: after each implementer run the factory executes the repo's
   configured test command itself. A failure goes back to the agent instead of
   the council.
-- **Council**: three LLMs (any `opencode` models) each review the PR diff and
-  answer one JSON object with a score 1-10 and required changes. Average (or
-  min) must reach the threshold - 9 by default - before the PR is merged.
+- **Council**: three LLMs (any models the configured CLI can reach) each
+  review the PR diff and answer one JSON object with a score 1-10 and required
+  changes. Average (or min) must reach the threshold - 9 by default - before
+  the PR is merged.
 - **Forgejo**: issues, labels, PRs, diffs and merges go through the Forgejo REST
   API. The token comes from an env var and is never written to the config or
   the git checkout.
