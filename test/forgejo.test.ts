@@ -48,6 +48,7 @@ describe("HttpForgejo", () => {
           labels: [{ name: "ai-factory" }],
           html_url: "u1",
           milestone: { id: 7, title: "M1" },
+          pull_request: null,
         },
         { number: 2, title: "a PR", body: "", labels: [], html_url: "u2", pull_request: {} },
       ]),
