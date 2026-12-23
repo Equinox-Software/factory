@@ -13,6 +13,8 @@ export interface CheckoutInput {
   baseBranch: string;
   /** Forgejo token, passed per git command so it never lands in .git/config. */
   token?: string;
+  /** GitHub token for the upstream remote - the Forgejo token must never go there. */
+  upstreamToken?: string;
 }
 
 /**
@@ -42,7 +44,7 @@ export async function prepareCheckout(runner: CommandRunner, input: CheckoutInpu
         ? ["remote", "set-url", "upstream", input.upstreamUrl]
         : ["remote", "add", "upstream", input.upstreamUrl],
     );
-    await git(runner, dir, [...auth, "fetch", "upstream", "--prune"]);
+    await git(runner, dir, [...githubAuthHeader(input.upstreamToken), "fetch", "upstream", "--prune"]);
   }
 
   await git(runner, dir, [...auth, "fetch", "origin", "--prune"]);
@@ -146,12 +148,17 @@ function forgejoAuth(token?: string): string[] {
   return token ? ["-c", `http.extraHeader=Authorization: token ${token}`] : [];
 }
 
+function githubAuthHeader(token?: string): string[] {
+  if (!token) return [];
+  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+  return ["-c", `http.extraHeader=Authorization: basic ${basic}`];
+}
+
 function githubAuth(token?: string): string[] {
   if (!token) {
     throw new Error("a GitHub token is needed to push the milestone sync (set github.tokenEnv)");
   }
-  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
-  return ["-c", `http.extraHeader=Authorization: basic ${basic}`];
+  return githubAuthHeader(token);
 }
 
 async function checkoutExists(dir: string): Promise<boolean> {

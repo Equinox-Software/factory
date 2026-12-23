@@ -24,6 +24,8 @@ interface ForgejoIssue {
   html_url: string;
   milestone?: { id: number; title: string } | null;
   state?: string;
+  /** Forgejo sets this to null on plain issues and to an object on pull requests. */
+  pull_request?: unknown;
 }
 
 /** Thin Forgejo (Gitea-compatible) REST client. */
@@ -74,7 +76,7 @@ export class HttpForgejo implements ForgejoApi {
     if (label) query.set("labels", label);
     const data = await this.request<ForgejoIssue[]>("GET", `${this.repoPath(repo)}/issues?${query}`);
     return data
-      .filter((issue) => !("pull_request" in issue))
+      .filter((issue) => !issue.pull_request)
       .map((issue) => ({
         number: issue.number,
         repo,
@@ -141,7 +143,7 @@ export class HttpForgejo implements ForgejoApi {
     });
     const data = await this.request<ForgejoIssue[]>("GET", `${this.repoPath(repo)}/issues?${query}`);
     return data
-      .filter((issue) => !("pull_request" in issue))
+      .filter((issue) => !issue.pull_request)
       .map((issue) => ({ number: issue.number, state: issue.state === "closed" ? "closed" : "open" }));
   }
 
