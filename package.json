@@ -7,6 +7,12 @@
   "scripts": {
     "factory": "bun run bin/factory.ts",
     "board": "bun run bin/board.ts",
+    "cg": "spannercg",
+    "cg:explore": "spannercg explore",
+    "cg:node": "spannercg node",
+    "cg:status": "spannercg status",
+    "cg:sync": "spannercg sync .",
+    "cg:index": "spannercg index .",
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit"
   },
