@@ -174,6 +174,9 @@ like Bitbucket or GitLab); everything else lives in the JSON.
 Longer-form documentation lives in [`docs/`](docs/README.md): the factory
 internals, SpannerCG code intelligence and development.
 
+The Slate design editor and its layout MCP live in their own repository:
+[Equinox-Software/design-editor](https://github.com/Equinox-Software/design-editor).
+
 ## Tests
 
 ```sh
