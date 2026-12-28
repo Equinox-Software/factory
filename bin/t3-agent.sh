@@ -15,13 +15,27 @@ prompt="${2:?usage: t3-agent.sh <model> <prompt>}"
 t3_bin="${T3_BIN:-$HOME/.local/bin/t3}"
 project="${T3_PROJECT:-$PWD}"
 
-# A one-line title from the prompt's first non-empty line.
-summary="$(printf '%s' "$prompt" | sed -n '/[^[:space:]]/{s/^[#[:space:]]*//;p;q;}' | cut -c1-70)"
+# Prompts can be tens of kilobytes (a full diff), so keep them in a file
+# instead of piping through commands that may close the pipe early.
+prompt_file="$(mktemp)"
+trap 'rm -f "$prompt_file"' EXIT
+printf '%s' "$prompt" > "$prompt_file"
+
+summary="$(python3 - "$prompt_file" <<'PY'
+import sys
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    text = line.strip().lstrip("#").strip()
+    if text:
+        print(text[:70])
+        break
+else:
+    print("agent turn")
+PY
+)"
 title="factory: ${summary:-agent turn}"
 
-# The prompt goes over stdin: it is several KB.
-output="$(printf '%s' "$prompt" | "$t3_bin" thread start "$project" - \
-	--title "$title" --provider opencode --model "$model" --wait --json)"
+output="$("$t3_bin" thread start "$project" - \
+	--title "$title" --provider opencode --model "$model" --wait --json < "$prompt_file")"
 
 # The factory wants the agent's reply, not the CLI envelope.
 printf '%s' "$output" | python3 -c '
