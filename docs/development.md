@@ -49,4 +49,5 @@ bun run board        # start the board MCP server
 | `test/` | Unit, orchestration and e2e tests. |
 | `docs/` | This documentation. |
 | `mcp/` | MCP servers (the factory board). |
+| `contrib/` | Optional integrations: `contrib/agy-sandbox/` runs Antigravity CLI in a container. |
 | `skills/` | The vendored agent skill catalog. |

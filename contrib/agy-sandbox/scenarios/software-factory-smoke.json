@@ -1,0 +1,25 @@
+{
+  "models": ["gemini-4-neon"],
+  "responses": [
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "name": "write_file",
+            "args": {
+              "Path": "/workspace/hello.txt",
+              "Content": "hello\n",
+              "Overwrite": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": "Created hello.txt."
+    }
+  ],
+  "fallback": {
+    "text": "Created hello.txt."
+  }
+}

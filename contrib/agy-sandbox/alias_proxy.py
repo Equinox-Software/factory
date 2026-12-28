@@ -1,0 +1,714 @@
+#!/usr/bin/env python3
+"""Recording model-alias proxy for the agy-sandbox magpie profile.
+
+agy's gateway mode sends model ids straight through in the URL:
+  POST /v1beta/models/<model>:streamGenerateContent?alt=sse
+
+This proxy maps one or more agy-side model ids (e.g. the recognised builtin
+`gemini-4-neon`) onto magpie model ids (e.g. a routing group
+`group/agy-teamwork`), swaps in the magpie bearer key, streams the SSE
+response back unchanged, and records each request as JSONL so the trace
+bundle still contains the exact prompt/tool payloads.
+"""
+
+from __future__ import annotations
+
+import argparse
+import http.client
+import json
+import os
+import re
+import signal
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+from redaction import (
+    REDACTED_QUERY_PARAMS,
+    is_redacted_query_param,
+    redact_log_line,
+    redact_path_query,
+)
+
+MODEL_PATH = re.compile(
+    r"^(?P<prefix>/v1beta/models/)(?P<model>[^:/?#]+)(?P<rest>(?::[^/?#]+)?(?:[/?#].*)?)$"
+)
+REDACTED_HEADERS = {
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "x-goog-api-key",
+    "api-key",
+    "cookie",
+    "set-cookie",
+}
+# Hop-by-hop / framing headers are reconstructed from the decoded body instead
+# of forwarded verbatim.
+SKIP_FORWARD_HEADERS = REDACTED_HEADERS | {
+    "host",
+    "content-length",
+    "connection",
+    "accept-encoding",
+    "transfer-encoding",
+    "te",
+    "trailer",
+    "keep-alive",
+    "upgrade",
+    "proxy-connection",
+}
+MAX_CHUNKED_BODY_BYTES = 64 * 1024 * 1024
+
+
+class ProxyState:
+    def __init__(
+        self, upstream: str, model_map: dict[str, str], upstream_key: str, log_path: str
+    ):
+        parsed = urllib.parse.urlparse(upstream)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError(f"invalid upstream URL: {upstream}")
+        self.scheme = parsed.scheme
+        self.host = parsed.hostname
+        self.port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        self.base_path = parsed.path.rstrip("/")
+        self.model_map = model_map
+        self.upstream_key = upstream_key
+        self.log_path = log_path
+        self.lock = threading.Lock()
+        self.seq = 0
+        self.pending_logs: dict[int, dict[str, Any]] = {}
+        self.log_last_seq: int | None = None
+        self.log_last_span: tuple[int, int] | None = None
+        self._load_existing_log()
+
+    @property
+    def _replace_journal_path(self) -> str:
+        return f"{self.log_path}.replace-journal"
+
+    @staticmethod
+    def _sync_handle(handle: Any) -> None:
+        flush = getattr(handle, "flush", None)
+        if callable(flush):
+            flush()
+        fileno = getattr(handle, "fileno", None)
+        if callable(fileno):
+            try:
+                os.fsync(fileno())
+            except OSError:
+                pass
+
+    @staticmethod
+    def _fsync_directory(directory: str) -> None:
+        try:
+            fd = os.open(directory, os.O_RDONLY)
+        except OSError:
+            return
+        try:
+            try:
+                os.fsync(fd)
+            except OSError:
+                pass
+        finally:
+            os.close(fd)
+
+    def _discard_replace_journal(self) -> None:
+        try:
+            os.unlink(self._replace_journal_path)
+        except OSError:
+            return
+        self._fsync_directory(
+            os.path.dirname(os.path.abspath(self._replace_journal_path))
+        )
+
+    def _write_replace_journal(
+        self, seq: int, start: int, end: int, data: bytes, original: bytes = b""
+    ) -> None:
+        header = (
+            json.dumps(
+                {
+                    "seq": seq,
+                    "start": start,
+                    "end": end,
+                    "length": len(data),
+                    "original_length": len(original),
+                },
+                separators=(",", ":"),
+            )
+            + "\n"
+        ).encode("utf-8")
+        with open(self._replace_journal_path, "wb") as handle:
+            handle.write(header)
+            handle.write(data)
+            handle.write(original)
+            self._sync_handle(handle)
+        self._fsync_directory(
+            os.path.dirname(os.path.abspath(self._replace_journal_path))
+        )
+
+    def _recover_replace_journal(self) -> None:
+        # A leftover journal means an in-place replacement was interrupted
+        # after the journal was synced but before it was discarded. The
+        # journal payload is the complete intended line, so re-applying it
+        # (truncate at the recorded span start, rewrite, sync) restores a
+        # whole record instead of a torn tail. A journal that does not
+        # parse is stale and discarded without touching the log. Replay is
+        # also refused unless the log tail at the recorded span is still a
+        # prefix of the intended line or of the original line captured in
+        # the journal: a retained journal whose discard failed after a
+        # successful rollback must not replay over records appended since.
+        try:
+            with open(self._replace_journal_path, "rb") as handle:
+                raw = handle.read()
+        except OSError:
+            return
+        header_line, sep, rest = raw.partition(b"\n")
+        start = end = length = -1
+        payload = original = b""
+        try:
+            meta = json.loads(header_line.decode("utf-8"))
+            if not isinstance(meta, dict) or not sep:
+                raise ValueError("bad replace journal")
+            for key in ("seq", "start", "end", "length", "original_length"):
+                value = meta.get(key)
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    raise ValueError("bad replace journal field")
+            start = meta["start"]
+            end = meta["end"]
+            length = meta["length"]
+            original_length = meta["original_length"]
+            if (
+                end < start
+                or original_length != end - start
+                or len(rest) != length + original_length
+            ):
+                raise ValueError("bad replace journal span")
+            payload = rest[:length]
+            original = rest[length:]
+        except (json.JSONDecodeError, ValueError):
+            self._discard_replace_journal()
+            return
+        try:
+            size = os.path.getsize(self.log_path)
+        except OSError:
+            self._discard_replace_journal()
+            return
+        if size < start or size > max(end, start + length):
+            self._discard_replace_journal()
+            return
+        with open(self.log_path, "r+b") as handle:
+            handle.seek(start)
+            tail = handle.read()
+            if tail != original[: len(tail)] and tail != payload[: len(tail)]:
+                self._discard_replace_journal()
+                return
+            handle.seek(start)
+            handle.truncate(start)
+            handle.write(payload)
+            self._sync_handle(handle)
+        self._discard_replace_journal()
+
+    def _replace_last_line_locked(
+        self, seq: int, start: int, end: int, data: bytes
+    ) -> None:
+        # Bounded in-place replacement of the last line, made failure-safe:
+        # the replacement is journaled (and synced) before the log is
+        # touched; if the in-place write then fails, the original line
+        # bytes (captured first) are restored and the journal discarded,
+        # so the record saved by register_pending_log survives unless the
+        # replacement completes. If restoring also fails, the journal is
+        # kept so the next startup recovers a complete (new) record.
+        with open(self.log_path, "r+b") as handle:
+            handle.seek(start)
+            original = handle.read(end - start)
+        if len(original) != end - start:
+            raise OSError(f"log record at {start} changed before replacement")
+        self._write_replace_journal(seq, start, end, data, original)
+        try:
+            with open(self.log_path, "r+b") as handle:
+                handle.seek(start)
+                handle.truncate(start)
+                handle.write(data)
+                self._sync_handle(handle)
+        except BaseException:
+            restored = False
+            try:
+                with open(self.log_path, "r+b") as handle:
+                    handle.seek(start)
+                    handle.truncate(start)
+                    handle.write(original)
+                    self._sync_handle(handle)
+                restored = True
+            except BaseException:
+                restored = False
+            if restored:
+                self._discard_replace_journal()
+            raise
+        self._discard_replace_journal()
+
+    def _load_existing_log(self) -> None:
+        """Preserve history on workspace re-open and continue seq numbering."""
+        self._recover_replace_journal()
+        try:
+            with open(self.log_path, "rb") as handle:
+                for raw in handle:
+                    try:
+                        entry = json.loads(raw.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        continue
+                    if not isinstance(entry, dict):
+                        continue
+                    seq = entry.get("seq")
+                    if (
+                        isinstance(seq, int)
+                        and not isinstance(seq, bool)
+                        and seq > self.seq
+                    ):
+                        self.seq = seq
+        except FileNotFoundError:
+            return
+
+    def next_seq(self) -> int:
+        with self.lock:
+            self.seq += 1
+            return self.seq
+
+    def _append_entry_locked(self, entry: dict[str, Any]) -> None:
+        data = (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8")
+        try:
+            start = os.path.getsize(self.log_path)
+        except OSError:
+            start = 0
+        with open(self.log_path, "ab") as handle:
+            handle.write(data)
+        seq = entry.get("seq")
+        if isinstance(seq, int) and not isinstance(seq, bool):
+            self.log_last_seq = seq
+            self.log_last_span = (start, start + len(data))
+
+    def _rewrite_entries_locked(self, updates: dict[int, dict[str, Any]]) -> None:
+        directory = os.path.dirname(os.path.abspath(self.log_path)) or "."
+        fd, tmp_path = tempfile.mkstemp(
+            prefix=f".{os.path.basename(self.log_path)}.tmp.", dir=directory
+        )
+        seen: set[int] = set()
+        try:
+            with os.fdopen(fd, "wb") as out:
+                try:
+                    inp = open(self.log_path, "rb")
+                except FileNotFoundError:
+                    inp = None
+                if inp is not None:
+                    with inp:
+                        for raw in inp:
+                            seq: Any = None
+                            try:
+                                parsed = json.loads(raw.decode("utf-8"))
+                                if isinstance(parsed, dict):
+                                    seq = parsed.get("seq")
+                            except (UnicodeDecodeError, json.JSONDecodeError):
+                                pass
+                            if (
+                                isinstance(seq, int)
+                                and not isinstance(seq, bool)
+                                and seq in updates
+                            ):
+                                raw = (
+                                    json.dumps(updates[seq], ensure_ascii=False) + "\n"
+                                ).encode("utf-8")
+                                seen.add(seq)
+                            out.write(raw)
+                for seq, entry in updates.items():
+                    if seq not in seen:
+                        out.write(
+                            (json.dumps(entry, ensure_ascii=False) + "\n").encode(
+                                "utf-8"
+                            )
+                        )
+            os.replace(tmp_path, self.log_path)
+        except BaseException:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
+        self.log_last_seq = None
+        self.log_last_span = None
+
+    def _replace_entry_locked(self, entry: dict[str, Any]) -> None:
+        seq = entry.get("seq")
+        if not isinstance(seq, int) or isinstance(seq, bool):
+            self._append_entry_locked(entry)
+            return
+        # Fast path: the record is the last line (normal sequential case):
+        # rewrite only that line in place, O(record), not O(history).
+        if self.log_last_seq == seq and self.log_last_span is not None:
+            start, end = self.log_last_span
+            try:
+                size = os.path.getsize(self.log_path)
+            except OSError:
+                size = -1
+            if size == end:
+                data = (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8")
+                self._replace_last_line_locked(seq, start, end, data)
+                self.log_last_seq = seq
+                self.log_last_span = (start, start + len(data))
+                return
+        self._rewrite_entries_locked({seq: entry})
+
+    def register_pending_log(self, entry: dict[str, Any]) -> None:
+        # Persist the request record immediately so an in-flight request (for
+        # example one still waiting on a slow upstream when the trace bundle is
+        # sealed after an agy timeout) is already present in the JSONL log.
+        with self.lock:
+            self.pending_logs[entry["seq"]] = entry
+            self._append_entry_locked(entry)
+
+    def update_pending_log(self, entry: dict[str, Any], **fields: Any) -> None:
+        with self.lock:
+            target = self.pending_logs.get(entry["seq"])
+            if target is not None:
+                target.update(fields)
+            if entry is not target:
+                entry.update(fields)
+
+    def finish_pending_log(self, entry: dict[str, Any]) -> None:
+        with self.lock:
+            target = self.pending_logs.pop(entry["seq"], None)
+            if target is not None:
+                try:
+                    self._replace_entry_locked(target)
+                except BaseException:
+                    # Keep the pending record for a later retry/flush; the
+                    # on-disk original line is preserved by the replacement.
+                    self.pending_logs[target["seq"]] = target
+                    raise
+
+    def flush_pending_logs(self) -> None:
+        with self.lock:
+            if not self.pending_logs:
+                return
+            updates = dict(self.pending_logs)
+            self.pending_logs.clear()
+            self._rewrite_entries_locked(updates)
+
+    def append_log_locked(self, entry: dict[str, Any]) -> None:
+        self._replace_entry_locked(entry)
+
+
+class ProxyHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "agy-sandbox-alias-proxy/1"
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        message = fmt % args if args else fmt
+        sys.stderr.write("%s %s\n" % (self.address_string(), redact_log_line(message)))
+
+    @property
+    def state(self) -> ProxyState:
+        return self.server.state  # type: ignore[attr-defined]
+
+    def _read_chunked_body(self) -> bytes:
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            size_line = self.rfile.readline(8192)
+            if not size_line:
+                raise ValueError("truncated chunked request body")
+            if not size_line.endswith(b"\n"):
+                raise ValueError("chunk size line too long")
+            size_token = size_line.strip().split(b";", 1)[0].strip()
+            if not size_token:
+                raise ValueError("empty chunk size")
+            try:
+                size = int(size_token, 16)
+            except ValueError as error:
+                raise ValueError(f"invalid chunk size: {size_token!r}") from error
+            if size < 0:
+                raise ValueError("negative chunk size")
+            if size == 0:
+                while True:
+                    trailer = self.rfile.readline(8192)
+                    if trailer == b"":
+                        raise ValueError("truncated chunked request trailer")
+                    if not trailer.endswith(b"\n"):
+                        raise ValueError("chunked request trailer line too long")
+                    if trailer in {b"\r\n", b"\n"}:
+                        break
+                break
+            total += size
+            if total > MAX_CHUNKED_BODY_BYTES:
+                raise ValueError("chunked request body too large")
+            chunk = self.rfile.read(size)
+            if len(chunk) != size:
+                raise ValueError("truncated chunk data")
+            chunks.append(chunk)
+            delimiter = self.rfile.read(2)
+            if delimiter != b"\r\n":
+                raise ValueError("missing CRLF after chunk data")
+        return b"".join(chunks)
+
+    def read_body(self) -> bytes:
+        transfer_encoding = self.headers.get("Transfer-Encoding")
+        if transfer_encoding:
+            codings = [
+                token.strip().lower()
+                for token in transfer_encoding.split(",")
+                if token.strip()
+            ]
+            if codings != ["chunked"]:
+                raise ValueError(f"unsupported Transfer-Encoding: {transfer_encoding}")
+            return self._read_chunked_body()
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None or raw_length == "":
+            return b""
+        try:
+            length = int(raw_length)
+        except ValueError as error:
+            raise ValueError(f"invalid Content-Length: {raw_length}") from error
+        if length < 0:
+            raise ValueError(f"negative Content-Length: {raw_length}")
+        return self.rfile.read(length) if length > 0 else b""
+
+    def redacted_headers(self) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for key, value in self.headers.items():
+            out[key] = "[REDACTED]" if key.lower() in REDACTED_HEADERS else value
+        return out
+
+    def append_log(self, entry: dict[str, Any]) -> None:
+        with self.state.lock:
+            self.state.append_log_locked(entry)
+
+    def send_json(self, payload: Any, status: int = 200) -> None:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def mapped_path(self) -> tuple[str, str | None, str | None]:
+        match = MODEL_PATH.match(self.path)
+        if not match:
+            return self.path, None, None
+        original_model = match.group("model")
+        mapped_model = self.state.model_map.get(original_model, original_model)
+        path = match.group("prefix") + mapped_model + match.group("rest")
+        return path, original_model, mapped_model
+
+    def do_GET(self) -> None:
+        if self.path == "/healthz":
+            self.send_json(
+                {
+                    "ok": True,
+                    "backend": "magpie",
+                    "proxy_requests": self.state.seq,
+                }
+            )
+            return
+        self.forward("GET", b"")
+
+    def do_POST(self) -> None:
+        try:
+            body = self.read_body()
+        except ValueError as error:
+            self.close_connection = True
+            self.send_json(
+                {"error": {"code": 400, "message": f"invalid request body: {error}"}},
+                400,
+            )
+            return
+        self.forward("POST", body)
+
+    def forward(self, method: str, body: bytes) -> None:
+        mapped_path, original_model, mapped_model = self.mapped_path()
+        seq = self.state.next_seq()
+        parsed_body: Any = None
+        if body:
+            try:
+                parsed_body = json.loads(body.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                parsed_body = {"_raw": body.decode("utf-8", "replace")}
+        headers: dict[str, str] = {}
+        for key, value in self.headers.items():
+            if key.lower() in SKIP_FORWARD_HEADERS:
+                continue
+            headers[key] = value
+        if self.state.upstream_key:
+            headers["Authorization"] = f"Bearer {self.state.upstream_key}"
+        headers["Accept-Encoding"] = "identity"
+        upstream_path = self.state.base_path + mapped_path
+        log_entry: dict[str, Any] = {
+            "ts": time.time(),
+            "seq": seq,
+            "method": method,
+            "path": redact_path_query(self.path),
+            "upstream_path": redact_path_query(upstream_path),
+            "original_model": original_model,
+            "mapped_model": mapped_model,
+            "headers": self.redacted_headers(),
+            "body": parsed_body,
+        }
+        self.state.register_pending_log(log_entry)
+        conn: http.client.HTTPConnection | None = None
+        headers_sent = False
+        try:
+            if self.state.scheme == "https":
+                conn = http.client.HTTPSConnection(
+                    self.state.host, self.state.port, timeout=600
+                )
+            else:
+                conn = http.client.HTTPConnection(
+                    self.state.host, self.state.port, timeout=600
+                )
+            conn.request(
+                method, upstream_path, body=body if body else None, headers=headers
+            )
+            response = conn.getresponse()
+            status = response.status
+            content_type = response.getheader("Content-Type") or ""
+            media_type = content_type.split(";", 1)[0].strip().lower()
+            self.state.update_pending_log(log_entry, upstream_status=status)
+            if media_type == "text/event-stream":
+                headers_sent = True
+                self.send_response(status)
+                for key, value in response.getheaders():
+                    lower = key.lower()
+                    if lower in {"transfer-encoding", "content-length", "connection"}:
+                        continue
+                    self.send_header(key, value)
+                self.send_header("Connection", "close")
+                self.close_connection = True
+                self.end_headers()
+                self.wfile.flush()
+                while True:
+                    # read1 returns whatever upstream bytes are available now
+                    # instead of blocking until a full read buffer accumulates.
+                    chunk = response.read1(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            else:
+                data = response.read()
+                headers_sent = True
+                self.send_response(status)
+                for key, value in response.getheaders():
+                    lower = key.lower()
+                    if lower in {"transfer-encoding", "content-length", "connection"}:
+                        continue
+                    self.send_header(key, value)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Connection", "close")
+                self.close_connection = True
+                self.end_headers()
+                self.wfile.write(data)
+        except Exception as error:  # noqa: BLE001 - request failure must surface as 502 before headers
+            self.state.update_pending_log(log_entry, error=str(error))
+            if not headers_sent:
+                try:
+                    self.send_json(
+                        {
+                            "error": {
+                                "code": 502,
+                                "message": f"alias proxy upstream error: {error}",
+                            }
+                        },
+                        502,
+                    )
+                except OSError:
+                    pass
+            else:
+                self.close_connection = True
+        finally:
+            if conn is not None:
+                conn.close()
+            self.state.finish_pending_log(log_entry)
+
+
+class ProxyServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        handler: type[BaseHTTPRequestHandler],
+        state: ProxyState,
+    ):
+        super().__init__(server_address, handler)
+        self.state = state
+
+    def shutdown(self) -> None:
+        super().shutdown()
+        self.state.flush_pending_logs()
+
+    def server_close(self) -> None:
+        try:
+            self.state.flush_pending_logs()
+        finally:
+            super().server_close()
+
+
+def parse_map(values: list[str]) -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    for value in values:
+        if "=" not in value:
+            raise ValueError(f"--map must be AGY_MODEL=MAGPIE_MODEL, got {value!r}")
+        left, right = value.split("=", 1)
+        if not left or not right:
+            raise ValueError(f"--map must have non-empty sides, got {value!r}")
+        mapping[left] = right
+    return mapping
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Alias/recording proxy for the agy-sandbox magpie profile"
+    )
+    parser.add_argument("--listen-host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--upstream", required=True)
+    parser.add_argument(
+        "--map",
+        action="append",
+        default=[],
+        help="AGY_MODEL=UPSTREAM_MODEL (repeatable)",
+    )
+    parser.add_argument(
+        "--upstream-key-stdin",
+        action="store_true",
+        help=(
+            "read the upstream bearer key from the first stdin line "
+            "(keeps secrets out of argv/environ)"
+        ),
+    )
+    parser.add_argument("--log", required=True)
+    args = parser.parse_args(argv)
+    upstream_key = ""
+    if args.upstream_key_stdin:
+        upstream_key = sys.stdin.readline().rstrip("\r\n")
+    state = ProxyState(args.upstream, parse_map(args.map), upstream_key, args.log)
+    server = ProxyServer((args.listen_host, args.port), ProxyHandler, state)
+    actual_port = server.server_address[1]
+    print(f"PROXY_LISTENING {actual_port}", flush=True)
+
+    def stop(_signum: int, _frame: Any) -> None:
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    try:
+        server.serve_forever(poll_interval=0.2)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

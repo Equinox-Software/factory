@@ -9,7 +9,7 @@
 
 import type { FactoryConfig } from "./config.ts";
 
-export const AI_CLIS = ["opencode", "claude", "codex", "custom"] as const;
+export const AI_CLIS = ["opencode", "claude", "codex", "agy", "custom"] as const;
 export type AiCli = (typeof AI_CLIS)[number];
 
 export type AiRoleName = "implementer" | "reviewers";
@@ -176,7 +176,9 @@ export function aiSettings(config: FactoryConfig): AiSettings {
 
 /** The env var a CLI expects a custom base URL in. */
 export function defaultBaseUrlEnv(cli: AiCli): string {
-  return cli === "claude" ? "ANTHROPIC_BASE_URL" : "OPENAI_BASE_URL";
+  if (cli === "claude") return "ANTHROPIC_BASE_URL";
+  if (cli === "agy") return "AGY_LLM_GATEWAY_URL";
+  return "OPENAI_BASE_URL";
 }
 
 /** Expands $VAR / ${VAR} from the environment; $$ is a literal dollar. */
@@ -248,6 +250,20 @@ export function cliInvocation(
       return {
         cmd: "codex",
         args: ["exec", "--model", model, ...(autonomous ? ["--full-auto"] : []), ...extra, prompt],
+      };
+    case "agy":
+      return {
+        cmd: "agy",
+        args: [
+          "--model",
+          model,
+          "--output-format",
+          "text",
+          ...(autonomous ? ["--dangerously-skip-permissions"] : []),
+          ...extra,
+          "--print",
+          prompt,
+        ],
       };
     case "custom": {
       const template = backend.command ?? [];

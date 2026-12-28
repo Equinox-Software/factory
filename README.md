@@ -20,8 +20,9 @@ seed issues ──► pick a random ready issue ──► branch from main ─�
 ## What runs
 
 - **Implementer**: one headless session per round in the repo checkout with the
-  configured agent CLI - `opencode` by default, or Claude Code, Codex or a
-  custom command (see [AI backends](docs/ai-backends.md)) - with the issue, the
+  configured agent CLI - `opencode` by default, or Claude Code, Codex,
+  Antigravity CLI (`agy`) or a custom command (see
+  [AI backends](docs/ai-backends.md)) - with the issue, the
   host limits, the skills catalog and (from round 2) the council's feedback in
   the prompt.
 - **Tests**: after each implementer run the factory executes the repo's
@@ -176,6 +177,10 @@ internals, SpannerCG code intelligence and development.
 
 The Slate design editor and its layout MCP live in their own repository:
 [Equinox-Software/design-editor](https://github.com/Equinox-Software/design-editor).
+
+The `contrib/agy-sandbox/` container runs pinned Antigravity CLI (`agy`) in
+Enterprise Gateway mode with a local mock/gateway backend for the
+[agy AI backend](docs/ai-backends.md).
 
 ## Tests
 

@@ -65,6 +65,13 @@ describe("aiSettings", () => {
     expect(settings.reviewers.extraArgs).toEqual(["--shared"]);
   });
 
+  test("agy is accepted as an AI CLI", () => {
+    const settings = aiSettings(withAi({ cli: "agy", model: "gemini-4-neon" }));
+    expect(settings.implementer.cli).toBe("agy");
+    expect(settings.reviewers.cli).toBe("agy");
+    expect(settings.implementer.models).toEqual(["gemini-4-neon"]);
+  });
+
   test("a shared model is the implementer, shared models are the reviewers", () => {
     const settings = aiSettings(withAi({ model: "impl", models: ["rev"] }));
     expect(settings.implementer.models).toEqual(["impl"]);
@@ -120,6 +127,10 @@ describe("backend environment", () => {
       OPENAI_BASE_URL: "http://localhost:11434/v1",
     });
     expect(defaultBaseUrlEnv("claude")).toBe("ANTHROPIC_BASE_URL");
+    expect(defaultBaseUrlEnv("agy")).toBe("AGY_LLM_GATEWAY_URL");
+    expect(backendEnv(makeBackend({ cli: "agy", baseUrl: "https://gateway.example" }), {})).toEqual({
+      AGY_LLM_GATEWAY_URL: "https://gateway.example",
+    });
     expect(
       backendEnv(
         makeBackend({ baseUrl: "http://a", baseUrlEnv: "MY_URL", env: { MY_URL: "http://b" } }),
@@ -139,6 +150,28 @@ describe("cliInvocation", () => {
       cmd: "opencode",
       args: ["run", "--model", "m", "review"],
     });
+  });
+
+  test("agy", () => {
+    expect(cliInvocation(makeBackend({ cli: "agy", autonomy: true }), "gemini-4-neon", "do it", "implementer")).toEqual({
+      cmd: "agy",
+      args: [
+        "--model",
+        "gemini-4-neon",
+        "--output-format",
+        "text",
+        "--dangerously-skip-permissions",
+        "--print",
+        "do it",
+      ],
+    });
+    expect(cliInvocation(makeBackend({ cli: "agy" }), "gemini-4-neon", "review", "reviewers")).toEqual({
+      cmd: "agy",
+      args: ["--model", "gemini-4-neon", "--output-format", "text", "--print", "review"],
+    });
+    expect(
+      cliInvocation(makeBackend({ cli: "agy", extraArgs: ["--effort", "high"] }), "m", "x", "reviewers").args,
+    ).toEqual(["--model", "m", "--output-format", "text", "--effort", "high", "--print", "x"]);
   });
 
   test("claude", () => {
