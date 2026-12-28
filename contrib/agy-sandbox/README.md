@@ -135,8 +135,8 @@ infers `gateway` from `AGY_SANDBOX_GATEWAY_URL`/`AGY_LLM_GATEWAY_URL` and
 | `AGY_SANDBOX_RUN_DIR=<dir>` | explicit run dir instead of a temp dir |
 | `AGY_SANDBOX_KEEP_RUN_DIR=1` | keep the temporary run dir (home + traces) for debugging |
 
-The first run builds `agy-sandbox:<version>`; run `./run.sh --no-build --help`
-or just let the adapter build it once. The adapter never passes
+The first run builds `agy-sandbox:<version>` (cached afterwards); you can prime
+it once with `./run.sh` in `contrib/agy-sandbox`. The adapter never passes
 `--dangerously-skip-permissions` to reviewer turns; only the `--autonomous`
 implementer command does.
 
