@@ -35,8 +35,16 @@ export interface World {
   stop(): void;
 }
 
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "e2e",
+  GIT_AUTHOR_EMAIL: "e2e@test",
+  GIT_COMMITTER_NAME: "e2e",
+  GIT_COMMITTER_EMAIL: "e2e@test",
+};
+
 function git(cwd: string, args: string[]): string {
-  const proc = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  const env = { ...process.env, ...IDENTITY };
+  const proc = Bun.spawnSync(["git", ...args], { cwd, env, stdout: "pipe", stderr: "pipe" });
   if (proc.exitCode !== 0) {
     throw new Error(`git ${args.join(" ")} failed in ${cwd}:\n${proc.stderr.toString()}`);
   }
@@ -55,13 +63,6 @@ export async function setupWorld(): Promise<World> {
   await mkdir(seed, { recursive: true });
   await mkdir(upstreamRoot, { recursive: true });
   await mkdir(fakeBin, { recursive: true });
-
-  const identity = {
-    GIT_AUTHOR_NAME: "e2e",
-    GIT_AUTHOR_EMAIL: "e2e@test",
-    GIT_COMMITTER_NAME: "e2e",
-    GIT_COMMITTER_EMAIL: "e2e@test",
-  };
 
   // A repo with one commit, mirrored to both remotes.
   git(seed, ["init", "-q", "-b", "main"]);
@@ -108,7 +109,7 @@ export async function setupWorld(): Promise<World> {
   );
 
   const env: Record<string, string> = {
-    ...identity,
+    ...IDENTITY,
     HOME: home,
     PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
     FORGEJO_TOKEN: "e2e-token",
