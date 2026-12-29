@@ -337,6 +337,21 @@ describe("runOnce", () => {
     expect(h.prompts).toHaveLength(0);
   });
 
+  test("a run that crashes gives the task back", async () => {
+    const h = harness();
+    const store = new MemoryBoardStore();
+    h.runtime.board = new Board({ store, agent: "factory" });
+    h.runtime.prepareCheckout = async () => {
+      throw new Error("disk full");
+    };
+    h.forgejo.addIssue("demo", "Widget", "", ["ai-factory"]);
+
+    await expect(runOnce(h.runtime)).rejects.toThrow("disk full");
+
+    const claim = await new Board({ store, agent: "other" }).assign("demo#1");
+    expect(claim.won).toBe(true);
+  });
+
   test("a broken board does not break the run", async () => {
     const h = harness();
     const store = new MemoryBoardStore();

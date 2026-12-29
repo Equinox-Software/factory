@@ -43,7 +43,13 @@ export async function runOnce(runtime: FactoryRuntime, options: RunOptions = {})
     return { status: "skipped", issue, reason: `board: ${claim.winner ?? "another agent"} already holds ${task}` };
   }
 
-  return workOn(runtime, await startWork(runtime, issue, board, repo.defaultBranch));
+  try {
+    return await workOn(runtime, await startWork(runtime, issue, board, repo.defaultBranch));
+  } catch (error) {
+    // Nobody works on it any more, so the next run may pick it up.
+    await board.release();
+    throw error;
+  }
 }
 
 const branchName = (issue: Issue): string => `ai/issue-${issue.number}-${slugify(issue.title)}`;
