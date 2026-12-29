@@ -96,13 +96,6 @@ describe("HttpForgejo", () => {
     expect(attached?.body).toEqual({ labels: [5, 9] });
   });
 
-  test("branches are created from the base branch", async () => {
-    const { api, calls } = fakeForgejo(() => new Response(null, { status: 201 }));
-    await api.createBranch(repo, "ai/issue-1", "main");
-
-    expect(calls[0].body).toEqual({ new_branch_name: "ai/issue-1", old_branch_name: "main" });
-  });
-
   test("pull requests are created and their diff read as text", async () => {
     const { api } = fakeForgejo((record) => {
       if (record.method === "POST") return json({ number: 12, html_url: "https://forge.test/pr/12" }, 201);

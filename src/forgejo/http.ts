@@ -131,13 +131,6 @@ export class HttpForgejo implements ForgejoApi {
       .map((issue) => ({ number: issue.number, state: issue.state === "closed" ? "closed" : "open" }));
   }
 
-  async createBranch(repo: RepoRef, branch: string, from: string): Promise<void> {
-    await this.request("POST", `${this.repoPath(repo)}/branches`, {
-      new_branch_name: branch,
-      old_branch_name: from,
-    });
-  }
-
   async createPull(
     repo: RepoRef,
     input: { title: string; head: string; base: string; body: string },

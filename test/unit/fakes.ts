@@ -9,7 +9,6 @@ export class FakeForgejo implements ForgejoApi {
   issues = new Map<string, Issue[]>();
   labels = new Map<number, string[]>();
   comments = new Map<number, string[]>();
-  branches: Array<{ repo: string; branch: string; from: string }> = [];
   pulls: Array<PullRequest & { repo: string; head: string; base: string; title: string }> = [];
   diffs = new Map<number, string>();
   merged: Array<{ repo: string; index: number; method: string }> = [];
@@ -80,10 +79,6 @@ export class FakeForgejo implements ForgejoApi {
     return (this.issues.get(repo.name) ?? [])
       .filter((issue) => issue.milestone?.id === milestoneId)
       .map((issue) => ({ number: issue.number, state: this.issueState.get(issue.number) ?? "open" }));
-  }
-
-  async createBranch(_repo: RepoRef, branch: string, from: string): Promise<void> {
-    this.branches.push({ repo: _repo.name, branch, from });
   }
 
   async createPull(repo: RepoRef, input: { title: string; head: string; base: string; body: string }): Promise<PullRequest> {

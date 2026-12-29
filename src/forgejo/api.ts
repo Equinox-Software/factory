@@ -35,7 +35,6 @@ export interface ForgejoApi {
   closeIssue(repo: RepoRef, issueNumber: number): Promise<void>;
   /** Every issue (open and closed) of a milestone - the factory syncs GitHub once none is open. */
   listMilestoneIssues(repo: RepoRef, milestoneId: number): Promise<Array<{ number: number; state: "open" | "closed" }>>;
-  createBranch(repo: RepoRef, branch: string, from: string): Promise<void>;
   createPull(repo: RepoRef, input: { title: string; head: string; base: string; body: string }): Promise<PullRequest>;
   pullDiff(repo: RepoRef, index: number): Promise<string>;
   mergePull(repo: RepoRef, index: number, method: "merge" | "squash"): Promise<void>;
