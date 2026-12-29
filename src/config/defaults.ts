@@ -5,9 +5,9 @@ import type { FactoryConfig } from "./types.ts";
 export function defaultConfig(): FactoryConfig {
   return {
     forgejo: {
-      url: "https://git.example.com",
+      url: "",
       tokenEnv: "FORGEJO_TOKEN",
-      owner: "acme",
+      owner: "",
     },
     repos: [],
     github: {

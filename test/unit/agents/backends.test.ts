@@ -4,6 +4,7 @@ import { aiSettings, type AiBackend } from "../../../src/agents/settings.ts";
 import { defaultConfig } from "../../../src/config/defaults.ts";
 import { parseConfig } from "../../../src/config/load.ts";
 import type { FactoryConfig } from "../../../src/config/types.ts";
+import { configText } from "../config/minimal.ts";
 
 function withAi(ai: unknown): FactoryConfig {
   return { ...defaultConfig(), ai } as FactoryConfig;
@@ -33,7 +34,7 @@ describe("aiSettings", () => {
 
   test("reads the ai block from JSON, including role overrides", () => {
     const config = parseConfig(
-      JSON.stringify({
+      configText({
         repos: ["demo"],
         ai: {
           cli: "claude",

@@ -4,9 +4,7 @@ An AI factory for my Forgejo: it opens issues for the projects, lets an agent
 implement one on a branch, has a council of three LLMs review the pull
 request, and merges only once the council scores it 9/10 or better.
 
-It is project-agnostic: every project is just an entry in the config. (storefront
-was only the example project it was first applied to, the factory itself does
-not live there.)
+It is project-agnostic: every project is just an entry in the config.
 
 ```
 seed issues ──► pick a random ready issue ──► branch from main ──► agent implements
@@ -67,7 +65,8 @@ bun run board search "parseArgs"
 bun run board status
 ```
 
-Subagents share a board through `BOARD_QDRANT_URL`, `BOARD_COLLECTION` and
+Subagents share a board (Qdrant at `http://localhost:6333` unless told
+otherwise) through `BOARD_QDRANT_URL`, `BOARD_COLLECTION` and
 `BOARD_AGENT`; the factory puts the ready-to-run command into the implementer
 prompt. Configure it under `board` in `factory.config.json` (omit it or set it
 to `null` to turn coordination off); `bun run factory doctor` checks that

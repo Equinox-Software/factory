@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { parseConfig } from "../../../src/config/load.ts";
 import type { GitProvider } from "../../../src/config/types.ts";
 import { configuredProviders, gitAuthArgs, parseRepoUrl, providerCloneUrl, providerForUrl, providerHost, providerToken } from "../../../src/git/providers.ts";
+import { configText } from "../config/minimal.ts";
 
-const config = () => parseConfig(JSON.stringify({ repos: ["demo"] }));
+const config = () => parseConfig(configText({ repos: ["demo"] }));
 
 const provider = (kind: GitProvider["kind"], extra: Partial<GitProvider> = {}): GitProvider => ({
   kind,
@@ -62,7 +63,7 @@ describe("providers", () => {
 
   test("extra providers are added, and can override a role", () => {
     const withProviders = parseConfig(
-      JSON.stringify({
+      configText({
         repos: ["a"],
         providers: {
           bitbucket: { kind: "bitbucket", url: "https://bitbucket.org", owner: "acme" },
