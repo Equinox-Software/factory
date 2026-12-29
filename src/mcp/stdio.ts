@@ -65,9 +65,10 @@ async function answer(server: McpServer, { id, method, params }: Request, send: 
 /** Answers requests until the input ends. */
 export async function serveStdio(server: McpServer): Promise<void> {
   const send: Send = (message) => void process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  const decoder = new TextDecoder();
   let buffer = "";
   for await (const piece of Bun.stdin.stream()) {
-    buffer += new TextDecoder().decode(piece);
+    buffer += decoder.decode(piece, { stream: true });
     const lines = buffer.split("\n");
     buffer = lines.pop() ?? "";
     for (const line of lines) {

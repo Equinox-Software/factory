@@ -98,4 +98,17 @@ describe("factory-board MCP", () => {
     expect(response.id).toBe(6);
     expect(response.result).toEqual({});
   });
+
+  test("a letter that arrives in two pieces stays whole", async () => {
+    const line = Buffer.from(`${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "für" } })}\n`);
+    const middleOfLetter = line.indexOf("ü") + 1;
+    const stdin = proc.stdin as { write(data: Uint8Array): void; flush(): void };
+    stdin.write(line.subarray(0, middleOfLetter));
+    stdin.flush();
+    await Bun.sleep(100);
+    stdin.write(line.subarray(middleOfLetter));
+    stdin.flush();
+    const response = await next();
+    expect((response.result?.content as Array<{ text: string }>)[0].text).toContain("unknown tool für");
+  });
 });
