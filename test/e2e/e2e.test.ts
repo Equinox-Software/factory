@@ -4,8 +4,11 @@ import { setupWorld } from "./harness.ts";
 
 // FACTORY_BIN points at the compiled binary in CI; locally the source
 // entrypoint runs instead, so the suite works with or without a build.
+/** The stand-in for the agent CLI is a shell script, which Windows does not start by its name. */
+const testOnPosix = test.skipIf(process.platform === "win32");
+
 describe("factory CLI end to end", () => {
-  test("implements, reviews and merges an issue against Forgejo", async () => {
+  testOnPosix("implements, reviews and merges an issue against Forgejo", async () => {
     const world = await setupWorld();
     try {
       const run = await world.factory(["run", "--config", world.configPath, "--issue", "1"]);
@@ -58,7 +61,7 @@ describe("factory CLI end to end", () => {
     }
   }, 60_000);
 
-  test("escalates to a human when the council rejects every round", async () => {
+  testOnPosix("escalates to a human when the council rejects every round", async () => {
     const world = await setupWorld();
     try {
       const run = await world.factory(["run", "--config", world.configPath, "--issue", "1"], {

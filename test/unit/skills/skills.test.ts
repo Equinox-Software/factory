@@ -58,8 +58,9 @@ describe("skills", () => {
     const target = skillDir({ linked: FRONT("linked", "behind a symlink") });
     const root = mkdtempSync(join(tmpdir(), "skills-"));
     const { symlinkSync } = await import("node:fs");
-    symlinkSync(join(target, "linked"), join(root, "linked"));
-    symlinkSync(join(root, "linked"), join(root, "loop"));
+    // A junction needs no special rights on Windows; elsewhere the type is ignored.
+    symlinkSync(join(target, "linked"), join(root, "linked"), "junction");
+    symlinkSync(join(root, "linked"), join(root, "loop"), "junction");
 
     const skills = await discoverSkills(root);
     expect(skills.map((s) => s.id)).toEqual(["linked"]);

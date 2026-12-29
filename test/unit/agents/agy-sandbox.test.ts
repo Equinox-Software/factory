@@ -49,7 +49,10 @@ function tempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), `${prefix}-`));
 }
 
-describe("agy-sandbox-agent adapter", () => {
+/** The sandbox and its adapter are shell scripts for Linux and macOS. */
+const describeOnPosix = describe.skipIf(process.platform === "win32");
+
+describeOnPosix("agy-sandbox-agent adapter", () => {
   test("runs the sandbox runner in the current checkout with a clean argument list", () => {
     const dir = tempDir("agy-adapter");
     const workspace = tempDir("agy-ws");
@@ -190,7 +193,7 @@ describe("agy-sandbox-agent adapter", () => {
   });
 });
 
-describe("agy-sandbox runner", () => {
+describeOnPosix("agy-sandbox runner", () => {
   test("has usage help and rejects unknown backends before touching a container engine", () => {
     const help = run(["bash", RUNNER, "--help"]);
     expect(help.code).toBe(0);

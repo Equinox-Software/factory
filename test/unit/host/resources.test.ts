@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { assessCapacity, parseCgroupMemoryMax, parseMemInfo } from "../../../src/host/resources.ts";
+import { assessCapacity, parseCgroupMemoryMax, parseMemInfo, readResources } from "../../../src/host/resources.ts";
 
 const MEMINFO = `MemTotal:       13107200 kB
 MemFree:         1048576 kB
@@ -11,6 +11,12 @@ describe("resources", () => {
     const { totalMb, availableMb } = parseMemInfo(MEMINFO);
     expect(totalMb).toBe(12800);
     expect(availableMb).toBe(7168);
+  });
+
+  test("this machine can be read, whatever it runs", async () => {
+    const { totalMb, availableMb } = await readResources();
+    expect(availableMb).toBeGreaterThan(0);
+    expect(totalMb).toBeGreaterThanOrEqual(availableMb);
   });
 
   test("missing keys read as zero", () => {

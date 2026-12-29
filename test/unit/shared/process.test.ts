@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { ProcessRunner } from "../../../src/shared/process.ts";
 
+/** Starting a real process can take seconds on a busy Windows machine. */
+const SPAWN_TIMEOUT_MS = 30_000;
+
 describe("ProcessRunner", () => {
   test("spawns a real command and reports stdout, stderr and the exit code", async () => {
     const runner = new ProcessRunner();
@@ -9,7 +12,7 @@ describe("ProcessRunner", () => {
 
     const failed = await runner.run("sh", ["-c", "exit 3"]);
     expect(failed.exitCode).toBe(3);
-  });
+  }, SPAWN_TIMEOUT_MS);
 
   test("a command past its timeout is killed", async () => {
     const runner = new ProcessRunner();
@@ -25,5 +28,5 @@ describe("ProcessRunner", () => {
       env: { FACTORY_TEST_VALUE: "byok" },
     });
     expect(result).toEqual({ exitCode: 0, stdout: "byok", stderr: "" });
-  });
+  }, SPAWN_TIMEOUT_MS);
 });

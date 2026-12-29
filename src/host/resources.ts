@@ -1,4 +1,5 @@
 import { statfsSync } from "node:fs";
+import { freemem, totalmem } from "node:os";
 
 export interface ResourceSnapshot {
   availableMb: number;
@@ -55,10 +56,15 @@ export function assessCapacity(
   return { ok: true };
 }
 
+/** Linux counts what caches would give back; elsewhere the free memory has to do. */
+async function readMemory(): Promise<{ totalMb: number; availableMb: number }> {
+  if (process.platform === "linux") return parseMemInfo(await Bun.file("/proc/meminfo").text());
+  return { totalMb: Math.floor(totalmem() / MB), availableMb: Math.floor(freemem() / MB) };
+}
+
 /** Reads the live snapshot from the system. */
 export async function readResources(): Promise<ResourceSnapshot> {
-  const memInfo = await Bun.file("/proc/meminfo").text();
-  const { totalMb, availableMb } = parseMemInfo(memInfo);
+  const { totalMb, availableMb } = await readMemory();
 
   let cgroupLimitMb: number | null = null;
   try {

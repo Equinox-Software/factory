@@ -22,6 +22,9 @@ The orchestration is tested through `FactoryRuntime`, an injected interface:
 a fake Forgejo, agent, council and resource snapshot drive the full loop
 (merge, iterate, escalate, test feedback, mirror skip, dry run).
 
+On Windows the tests that start the shell adapters of `bin/` or a stand-in
+agent script are skipped; CI runs them on Linux.
+
 On a small machine run the heavy jobs one at a time - `bun test` and a
 `svelte-check`-style type check do not share workers.
 
