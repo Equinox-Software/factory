@@ -23,7 +23,7 @@ jobs:
           bun-version: 1.5.x
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun test test/*.test.ts --coverage
+      - run: bun test test/unit --coverage
 
   e2e:
     name: Build and E2E against the compiled binary
