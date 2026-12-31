@@ -122,6 +122,32 @@ describe("prepareCheckout", () => {
     expect(checkouts.every((call) => call.args.every((arg) => !arg.includes("s3cret")))).toBe(true);
   });
 
+  test("an authenticated checkout configures an env-reading askpass helper", async () => {
+    const root = workdir();
+    const runner = new FakeRunner();
+    const helper = join(root, ".git-askpass-forgejo.sh");
+
+    await prepareCheckout(runner, {
+      originUrl: "https://forge.test/acme/demo.git",
+      workdir: root,
+      repoName: "demo",
+      branch: "b",
+      baseBranch: "main",
+      token: "s3cret",
+    });
+
+    expect(await Bun.file(helper).exists()).toBe(true);
+    const script = await Bun.file(helper).text();
+    expect(script).toContain("${FORGEJO_TOKEN:-}");
+    expect(script).not.toContain("s3cret");
+    expect(runner.calls.some((call) => call.cmd === "chmod" && call.args[0] === "700" && call.args[1] === helper)).toBe(true);
+    const configCalls = runner.calls
+      .filter((call) => call.cmd === "git" && call.args[0] === "config")
+      .map((call) => call.args);
+    expect(configCalls).toContainEqual(["config", "--local", "credential.helper", ""]);
+    expect(configCalls).toContainEqual(["config", "--local", "core.askPass", helper]);
+  });
+
   test("the upstream fetch uses the GitHub token, never the Forgejo one", async () => {
     const root = workdir();
     const runner = new FakeRunner();

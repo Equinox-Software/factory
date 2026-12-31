@@ -54,5 +54,29 @@ export async function prepareCheckout(runner: CommandRunner, input: CheckoutInpu
   await git(runner, dir, [...auth, "pull", "--ff-only", "origin", input.baseBranch]);
   // A re-run resets the branch to the current main instead of continuing a stale attempt.
   await git(runner, dir, ["checkout", "-B", input.branch]);
+  if (input.token) await installCredentialHelper(runner, dir, input.workdir);
   return dir;
+}
+
+/**
+ * Installs a local git askpass helper that reads the Forgejo token from the
+ * environment at push time. The helper contains no secret (only the env var
+ * name) and lives outside the repo, so the agent's `git push` works without the
+ * token ever being written to .git/config or a remote URL.
+ */
+async function installCredentialHelper(runner: CommandRunner, dir: string, workdir: string): Promise<void> {
+  const helper = join(workdir, ".git-askpass-forgejo.sh");
+  const script = [
+    "#!/bin/sh",
+    "case \"$1\" in",
+    "  *Username*) echo x-access-token ;;",
+    "  *Password*) printf '%s' \"${FORGEJO_TOKEN:-}\" ;;",
+    "esac",
+    "",
+  ].join("\n");
+  await Bun.write(helper, script);
+  await runner.run("chmod", ["700", helper], {});
+  // Disable any global credential helper and use our env-reading askpass.
+  await git(runner, dir, ["config", "--local", "credential.helper", ""]);
+  await git(runner, dir, ["config", "--local", "core.askPass", helper]);
 }
