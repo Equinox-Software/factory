@@ -2,8 +2,8 @@
 
 ## Requirements
 
-Bun (the repo's package scripts all run through it) and, optionally, Node.js
-22.16+ for SpannerCG (see [SpannerCG](spannercg.md)).
+Bun (the repo's package scripts all run through it) and, optionally, Rust for
+the code-graph submodule (see [Code graph](code-graph.md)).
 
 ```sh
 bun install

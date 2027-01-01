@@ -172,12 +172,14 @@ like Bitbucket or GitLab); everything else lives in the JSON.
 ## Code graph
 
 [`code-graph/`](https://github.com/Equinox-Software/code-graph) is a git
-submodule for a standalone, dependency-free Rust binary that builds a local
-pre-indexed code knowledge graph in `.code-graph/` and answers `explore`,
-`search`, `node`, `callers`, `callees`, `impact`, `affected`, `files` and
-`status` queries, plus the same eight `codegraph_*` tools over MCP
-(`code-graph serve --mcp`). It is implemented for very low memory use and fast
-queries (see its README for benchmarks and build instructions).
+submodule for the merged, low-memory code knowledge graph (formerly the
+separate `code-graph` and SpannerCG projects). It indexes a repository into
+`.spannercg/` and answers `explore`, `query`, `node`, `callers`, `callees`,
+`impact`, `affected`, `files`, `status` and `repos` queries, plus nine
+SpannerCG-compatible `spannercg_*` tools over MCP (`code-graph serve --mcp`).
+It is a dependency-free Rust binary with no Node.js, tree-sitter WASM or
+Spanner backend; see its README for benchmarks, A/B results and build
+instructions.
 
 ## Documentation
 

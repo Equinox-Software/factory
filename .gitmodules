@@ -4,6 +4,3 @@
 [submodule "code-graph"]
 	path = code-graph
 	url = https://github.com/Equinox-Software/code-graph.git
-[submodule "spannercg"]
-	path = spannercg
-	url = https://github.com/Equinox-Software/spannercg.git
