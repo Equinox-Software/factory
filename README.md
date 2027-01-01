@@ -184,8 +184,10 @@ build instructions).
 Longer-form documentation lives in [`docs/`](docs/README.md): the factory
 internals, SpannerCG code intelligence and development.
 
-The Slate design editor and its layout MCP live in their own repository:
+The Slate design editor and its layout MCP live in their own repository and
+are checked out here as the `design-editor/` git submodule:
 [Equinox-Software/design-editor](https://github.com/Equinox-Software/design-editor).
+After cloning, run `git submodule update --init --recursive` to populate it.
 
 The `contrib/agy-sandbox/` container runs pinned Antigravity CLI (`agy`) in
 Enterprise Gateway mode with a local mock/gateway backend for the

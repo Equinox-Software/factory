@@ -1,0 +1,3 @@
+[submodule "design-editor"]
+	path = design-editor
+	url = https://github.com/Equinox-Software/design-editor.git
