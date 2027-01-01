@@ -1,3 +1,6 @@
 [submodule "design-editor"]
 	path = design-editor
 	url = https://github.com/Equinox-Software/design-editor.git
+[submodule "code-graph"]
+	path = code-graph
+	url = https://github.com/Equinox-Software/code-graph.git
