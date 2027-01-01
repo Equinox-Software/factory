@@ -4,3 +4,4 @@ dist/
 *.log
 .spannercg/
 spannercg.json
+.code-graph/

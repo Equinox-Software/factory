@@ -169,6 +169,16 @@ See `factory.config.example.json`. Tokens are only ever named by a
 `tokenEnv` field (Forgejo, GitHub, or any entry under `providers` for hosts
 like Bitbucket or GitLab); everything else lives in the JSON.
 
+## Code graph
+
+[`code-graph/`](code-graph/README.md) is a standalone, dependency-free Rust
+binary that builds a local pre-indexed code knowledge graph in `.code-graph/`
+and answers `explore`, `search`, `node`, `callers`, `callees`, `impact`,
+`affected`, `files` and `status` queries, plus the same eight `codegraph_*`
+tools over MCP (`code-graph serve --mcp`). It is implemented for very low
+memory use and fast queries (see the folder's README for benchmarks and
+build instructions).
+
 ## Documentation
 
 Longer-form documentation lives in [`docs/`](docs/README.md): the factory
