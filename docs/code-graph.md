@@ -62,22 +62,33 @@ The MCP server exposes `spannercg_explore`, `spannercg_node`,
 the installed symlinks. The local registry lives in
 `~/.local/share/spannercg/repos.json`.
 
+Semantic resolution extracts imports, parameter arity/varargs/defaults, type
+hierarchies and call argument counts. It filters by language, prefers matched
+imports strongly over same-name symbols elsewhere, selects overloads by arity,
+walks `self`/`this`/`super` and inheritance chains, links interface/trait/base
+calls to concrete overrides, and separates test files from source in ranking,
+callers and affected tests. An optional compiler-assisted overlay accepts a
+protobuf SCIP index (`--scip <file>`, auto-detected `index.scip` /
+`.spannercg/index.scip`, or `CG_SCIP_PATH`) and replaces heuristic edges on
+matching call lines with exact compiler targets.
+
 Its A/B harness (`code-graph/bench/ab.py`, results in
 `code-graph/bench/ab-results.md`) compares the baseline ranking with the
 default segmented ranking plus a graph-neighbour budget across 17 local
-repositories and 136 queries: top-1 symbol hit 86.8% → 91.9%, caller/callee
-source included 2.2% → 16.9%, call path edges 11.8% → 32.4%, median latency
-5.8 ms → 4.2 ms and about 12 MB peak RSS. On a 149-file copy of this repo the
+repositories and 136 queries: top-1 symbol hit 87.5% → 91.2%, caller/callee
+source included 0.7% → 18.4%, call path edges 13.2% → 32.4%, median latency
+3.4 ms → 1.8 ms and about 12.7 MB peak RSS. On a 149-file copy of this repo the
 rewrite measured ~1.5–1.8 ms and ~5.6 MB RSS per query, with a ~15 ms /
 ~7.7 MB full index. Compared with the former Node.js upstream CLI plus a
 ~1.3 GB Spanner Omni container and a ~240 MB warm MCP daemon, this keeps the
 whole tool in one small process.
 
 A `.spannercg/spannercg.db` left by the older upstream SpannerCG is SQLite;
-rebuild it once with `code-graph index`. The rewrite uses heuristic extraction
-instead of tree-sitter/SCIP and does not implement shared Spanner/Omni
-instances, the watcher/daemon pool or the HTML dashboard - see
-`code-graph/README.md` for the full comparison.
+rebuild it once with `code-graph index`. Older v1 rewrite indexes also need one
+rebuild for the v2 semantic metadata. The rewrite uses heuristic extraction
+plus the optional SCIP overlay; it does not bundle SCIP emission, tree-sitter
+parsing, shared Spanner/Omni instances, the watcher/daemon pool or the HTML
+dashboard - see `code-graph/README.md` for the full comparison.
 
 ## Using it in this repo
 
