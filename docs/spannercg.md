@@ -25,6 +25,33 @@ sharing the index.
   grep/read/search steps, which is exactly the token budget the agent would
   otherwise burn on finding code.
 
+## Lean local rewrite (submodule)
+
+`spannercg/` is a git submodule for our low-memory rewrite of SpannerCG:
+<https://github.com/Equinox-Software/spannercg>. It keeps the same local
+workflow (`.spannercg/`, `spannercg.json`, the core CLI commands and the nine
+`spannercg_*` MCP tools) but replaces Node.js, tree-sitter WASM and the
+Spanner Omni backend with one dependency-free Rust binary and a compact
+memory-mapped index in `.spannercg/spannercg.db`.
+
+On a 149-file copy of this repo the rewrite measured ~1.5–1.8 ms and ~5.6 MB
+RSS per query, with a ~15 ms / ~7.7 MB full index. The upstream Node CLI uses
+~66–159 MB RSS per call plus a ~1.3 GB Spanner Omni container, and its warm MCP
+daemon sits around ~240 MB.
+
+```sh
+cargo build --release --offline --manifest-path spannercg/Cargo.toml
+spannercg/target/release/spannercg index .
+spannercg/target/release/spannercg explore "FactoryConfig"
+spannercg/target/release/spannercg serve --mcp
+```
+
+A `.spannercg/spannercg.db` left by upstream SpannerCG is SQLite; rebuild it
+once with the rewrite (or keep using the installed upstream CLI until you are
+ready to switch). The rewrite covers 14 languages with heuristic extraction and
+does not implement SCIP, shared Spanner/Omni instances, the watcher/daemon pool
+or the HTML dashboard — see `spannercg/README.md` for the full comparison.
+
 ## Setup
 
 SpannerCG runs on Node.js 22.16 or later. The CLI is the npm package
