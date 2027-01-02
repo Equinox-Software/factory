@@ -91,6 +91,13 @@ results, edge-case testing and next ideas (BM25/docstrings, semantic sidecar,
 token budgets, type inference) are recorded in `code-graph/bench/ai-eval.md`,
 `bench/ai-eval-natural.md` and `bench/ai-eval-notes.md`.
 
+The indexer and query path also keep memory lean: a single-copy compact string
+interner, sorted name postings without per-lookup candidate copies, bounded
+top-k candidate heaps for `explore`/`query`, streaming source-range reads, and
+up to 8 extraction workers. On `words-sv` (126k symbols) indexing dropped from
+~46 MB to ~30 MB RSS while getting faster (~0.33 s), and `explore` median
+latency dropped from ~21 ms to ~13 ms.
+
 On a 149-file copy of this repo the rewrite measured ~1.5–1.8 ms and ~5.6 MB
 RSS per query, with a ~15 ms / ~7.7 MB full index. Compared with the former
 Node.js upstream CLI plus a ~1.3 GB Spanner Omni container and a ~240 MB warm
