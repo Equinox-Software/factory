@@ -72,33 +72,37 @@ protobuf SCIP index (`--scip <file>`, auto-detected `index.scip` /
 `.spannercg/index.scip`, or `CG_SCIP_PATH`) and replaces heuristic edges on
 matching call lines with exact compiler targets.
 
-The default ranking adds exact snake_case/camelCase and qualified-name
-bonuses, IDF weights from symbol-name document frequency, translation-bundle
-downweighting, a match-coverage bonus and cached per-file source reads to the
-segmented ranking and graph-neighbour budget.
+The default ranking (mode C) builds on the segmented B ranking with a
+code-aware BM25F score from a memory-mapped `.spannercg/search.bin` sidecar
+containing extracted doc comments and Python docstrings, stopword filtering,
+light stemming and synonym expansion; exact snake_case/camelCase and
+qualified-name bonuses, IDF weights from symbol-name document frequency,
+translation-bundle downweighting, a match-coverage bonus and cached per-file
+source reads remain in the ranking and graph-neighbour budget. Mode C falls
+back to B when the sidecar is missing, corrupt or stale, and `--mode a|b`
+keeps the earlier baselines available.
 
-Its A/B harness (`code-graph/bench/ab.py`, results in
-`code-graph/bench/ab-results.md`) compares the baseline with the default
-across 17 local repositories and 136 queries: top-1 symbol hit 87.5% → 92.6%,
-caller/callee source included 0.7% → 23.5%, call path edges 13.2% → 38.2%,
-median latency 1.9 ms → 1.5 ms, P95 43.3 ms → 18.0 ms and about 13.1 MB peak
-RSS. A separate real-task harness (`code-graph/bench/ai_eval.py`, 13 curated
-explain/trace tasks across six repositories with required-fact checklists)
-raises complete contexts from 9/13 to 13/13 and required facts from 93.0% to
-100.0%, at ~2343 vs ~1419 median context tokens; raw natural-language
-questions still expose a gap (68.4% of facts, 2/13 complete). The task
-results, edge-case testing and next ideas (BM25/docstrings, semantic sidecar,
-token budgets, type inference) are recorded in `code-graph/bench/ai-eval.md`,
-`bench/ai-eval-natural.md` and `bench/ai-eval-notes.md`; detailed low-RAM
-quality research (BM25F, mapped postings, SCIP, optional vectors, graph signals)
-is in `code-graph/docs/quality-research.md`.
+Its benchmark harness (`code-graph/bench/ab.py`, results in
+`code-graph/bench/ab-results.md`) compares A/B/C across 17 local repositories
+and 136 queries: top-1 symbol hit 86.0% → 91.9% → 95.6%, top-5 97.1% → 97.1%
+→ 100%, caller/callee source included 1.5% → 23.5% → 25.7%, call path edges
+14.7% → 39.0% → 41.9%, median latency 1.9 ms → 1.5 ms → 1.4 ms and about 13 MB
+peak RSS. A separate real-task harness (`code-graph/bench/ai_eval.py`, 13
+curated explain/trace tasks across six repositories with required-fact
+checklists) keeps keyword queries at 100% facts / 13/13 complete while raising
+raw natural-language question results from B's 68.4% facts and 2/13 complete
+to C's 84.2% and 5/13. The task results, edge-case testing and next ideas are
+recorded in `code-graph/bench/ai-eval.md`, `bench/ai-eval-natural.md` and
+`bench/ai-eval-notes.md`; detailed low-RAM quality research (BM25F, mapped
+postings, SCIP, optional vectors, graph signals) is in
+`code-graph/docs/quality-research.md`.
 
 The indexer and query path also keep memory lean: a single-copy compact string
 interner, sorted name postings without per-lookup candidate copies, bounded
-top-k candidate heaps for `explore`/`query`, streaming source-range reads, and
-up to 8 extraction workers. On `words-sv` (126k symbols) indexing dropped from
-~46 MB to ~30 MB RSS while getting faster (~0.33 s), and `explore` median
-latency dropped from ~21 ms to ~13 ms.
+top-k candidate heaps for `explore`/`query`, streaming source-range reads,
+external spill-sort sidecar construction and up to 8 extraction workers. On
+`words-sv` (126k symbols) indexing takes ~0.68 s and ~31 MB RSS, the sidecar
+is 2.6 MB on top of the 14 MB graph, and `explore` takes ~7.4 MB RSS.
 
 On a 149-file copy of this repo the rewrite measured ~1.5–1.8 ms and ~5.6 MB
 RSS per query, with a ~15 ms / ~7.7 MB full index. Compared with the former
@@ -106,8 +110,9 @@ Node.js upstream CLI plus a ~1.3 GB Spanner Omni container and a ~240 MB warm
 MCP daemon, this keeps the whole tool in one small process.
 
 A `.spannercg/spannercg.db` left by the older upstream SpannerCG is SQLite;
-rebuild it once with `code-graph index`. Older v1 rewrite indexes also need one
-rebuild for the v2 semantic metadata. The rewrite uses heuristic extraction
+rebuild it once with `code-graph index`. Older rewrite indexes also need one
+rebuild for the v3 doc/sidecar metadata (the `search.bin` sidecar is written
+alongside). The rewrite uses heuristic extraction
 plus the optional SCIP overlay; it does not bundle SCIP emission, tree-sitter
 parsing, shared Spanner/Omni instances, the watcher/daemon pool or the HTML
 dashboard - see `code-graph/README.md` for the full comparison.
