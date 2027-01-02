@@ -72,16 +72,29 @@ protobuf SCIP index (`--scip <file>`, auto-detected `index.scip` /
 `.spannercg/index.scip`, or `CG_SCIP_PATH`) and replaces heuristic edges on
 matching call lines with exact compiler targets.
 
+The default ranking adds exact snake_case/camelCase and qualified-name
+bonuses, IDF weights from symbol-name document frequency, translation-bundle
+downweighting, a match-coverage bonus and cached per-file source reads to the
+segmented ranking and graph-neighbour budget.
+
 Its A/B harness (`code-graph/bench/ab.py`, results in
-`code-graph/bench/ab-results.md`) compares the baseline ranking with the
-default segmented ranking plus a graph-neighbour budget across 17 local
-repositories and 136 queries: top-1 symbol hit 87.5% → 91.2%, caller/callee
-source included 0.7% → 18.4%, call path edges 13.2% → 32.4%, median latency
-3.4 ms → 1.8 ms and about 12.7 MB peak RSS. On a 149-file copy of this repo the
-rewrite measured ~1.5–1.8 ms and ~5.6 MB RSS per query, with a ~15 ms /
-~7.7 MB full index. Compared with the former Node.js upstream CLI plus a
-~1.3 GB Spanner Omni container and a ~240 MB warm MCP daemon, this keeps the
-whole tool in one small process.
+`code-graph/bench/ab-results.md`) compares the baseline with the default
+across 17 local repositories and 136 queries: top-1 symbol hit 87.5% → 92.6%,
+caller/callee source included 0.7% → 23.5%, call path edges 13.2% → 38.2%,
+median latency 1.9 ms → 1.5 ms, P95 43.3 ms → 18.0 ms and about 13.1 MB peak
+RSS. A separate real-task harness (`code-graph/bench/ai_eval.py`, 13 curated
+explain/trace tasks across six repositories with required-fact checklists)
+raises complete contexts from 9/13 to 13/13 and required facts from 93.0% to
+100.0%, at ~2343 vs ~1419 median context tokens; raw natural-language
+questions still expose a gap (68.4% of facts, 2/13 complete). The task
+results, edge-case testing and next ideas (BM25/docstrings, semantic sidecar,
+token budgets, type inference) are recorded in `code-graph/bench/ai-eval.md`,
+`bench/ai-eval-natural.md` and `bench/ai-eval-notes.md`.
+
+On a 149-file copy of this repo the rewrite measured ~1.5–1.8 ms and ~5.6 MB
+RSS per query, with a ~15 ms / ~7.7 MB full index. Compared with the former
+Node.js upstream CLI plus a ~1.3 GB Spanner Omni container and a ~240 MB warm
+MCP daemon, this keeps the whole tool in one small process.
 
 A `.spannercg/spannercg.db` left by the older upstream SpannerCG is SQLite;
 rebuild it once with `code-graph index`. Older v1 rewrite indexes also need one
