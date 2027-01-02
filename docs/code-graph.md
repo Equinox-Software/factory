@@ -89,7 +89,9 @@ raises complete contexts from 9/13 to 13/13 and required facts from 93.0% to
 questions still expose a gap (68.4% of facts, 2/13 complete). The task
 results, edge-case testing and next ideas (BM25/docstrings, semantic sidecar,
 token budgets, type inference) are recorded in `code-graph/bench/ai-eval.md`,
-`bench/ai-eval-natural.md` and `bench/ai-eval-notes.md`.
+`bench/ai-eval-natural.md` and `bench/ai-eval-notes.md`; detailed low-RAM
+quality research (BM25F, mapped postings, SCIP, optional vectors, graph signals)
+is in `code-graph/docs/quality-research.md`.
 
 The indexer and query path also keep memory lean: a single-copy compact string
 interner, sorted name postings without per-lookup candidate copies, bounded
